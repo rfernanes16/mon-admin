@@ -139,7 +139,9 @@ export function debtViews(s: Snapshot): DebtView[] {
   const accById = new Map(s.accounts.map((a) => [a.id, a]));
   return s.debts.map((d) => {
     const accBal = d.account_id ? accById.get(d.account_id)?.balance : undefined;
-    const effectiveBalance = d.balance ?? (accBal != null ? Math.max(0, -accBal) : 0);
+    const remainingCount = d.installments_total ? Math.max(0, d.installments_total - d.installments_paid) : null;
+    const effectiveBalance =
+      d.balance ?? (accBal != null ? Math.max(0, -accBal) : d.installment && remainingCount != null ? d.installment * remainingCount : 0);
     const perYear = d.frequency ? FREQUENCY_PER_YEAR[d.frequency] ?? 12 : 12;
     const monthly = d.installment && d.frequency !== "unique" ? (d.installment * perYear) / 12 : 0;
     let remaining: number | null = null;

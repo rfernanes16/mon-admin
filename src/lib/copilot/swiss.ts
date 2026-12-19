@@ -135,6 +135,20 @@ export const PLAYBOOKS = [
       "Fais le point sur mes crédits, plans de paiement et cartes de crédit : combien ils me coûtent vraiment (intérêts, cotisations, frais de change), ce qui est conforme au droit suisse, ce que je dois rembourser en premier et comment réduire ces coûts. Demande-moi ce qui manque et complète les fiches.",
   },
   {
+    id: "desendettement",
+    title: "Mon plan de désendettement",
+    hint: "Ordre, montant par mois, délais à demander.",
+    prompt:
+      "Construis mon plan de désendettement comme le ferait un directeur financier : liste mes dettes, l'ordre de remboursement, le montant à ajouter chaque mois selon ma marge, s'il faut puiser dans mes liquidités, et quelles factures méritent une demande de délai. Rédige les demandes nécessaires.",
+  },
+  {
+    id: "rapport",
+    title: "Rapport de gestion du mois",
+    hint: "Bilan, résultat, ratios, 3 priorités.",
+    prompt:
+      "Fais-moi un rapport de gestion comme pour une entreprise : bilan, compte de résultat, ratios clés comparés aux objectifs, points forts, risques et les 3 décisions prioritaires de ce mois.",
+  },
+  {
     id: "avantages",
     title: "Mes avantages et fidélité",
     hint: "Sociétariats, rabais, points : ce qui rapporte.",

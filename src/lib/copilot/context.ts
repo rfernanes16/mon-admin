@@ -2,6 +2,7 @@ import type { Snapshot } from "../finance";
 import { FREQUENCY_PER_YEAR, fmtNum } from "../format";
 import { SWISS_KNOWLEDGE } from "./swiss";
 import { buildForecast, computeDecisions } from "../forecast";
+import { computeRatios, paymentAdvice, payoffDebts, simulatePayoff } from "../strategy";
 import { analyzeAccountCosts, debtTotals, debtViews, DEBT_KINDS, FEE_LABELS, type FeeKind } from "../credit";
 
 const f = (n: number) => fmtNum(n);
@@ -112,6 +113,20 @@ export function snapshotToContext(s: Snapshot, memory: string[]): string {
     `Départ ${f(fc.start)} → fin du mois ${f(fc.endOfMonth)} → J+90 ${f(fc.end)}. Point bas ${f(fc.low.balance)} le ${fc.low.date}. Dépenses variables estimées ${f(fc.dailyVariable * 30)}/mois. Revenus : ${fc.incomeSource === "declare" ? "déclarés" : fc.incomeSource === "detecte" ? "détectés dans l'historique (à confirmer)" : "inconnus"}.`,
   );
   for (const fl of fc.flows.slice(0, 25)) lines.push(`- ${fl.date} ${fl.label} : ${f(fl.amount)} (${fl.source}${fl.uncertain ? ", probable" : ""})`);
+  const rt = computeRatios(s);
+  lines.push("## Ratios de pilotage (comme une entreprise)");
+  for (const r of rt.ratios) lines.push(`- ${r.label} : ${r.display} (objectif ${r.target}, ${r.status})`);
+  lines.push(`Marge mensuelle moyenne (revenus − dépenses) : ${f(rt.freeCashFlow)}. Remboursements de dettes : ${f(rt.debtService)}/mois.`);
+  const pd = payoffDebts(dv);
+  if (pd.length) {
+    const b = simulatePayoff(pd, 0, "avalanche");
+    lines.push(`Sans effort supplémentaire : libre de dettes dans ${b.months} mois, ${f(b.totalInterest)} d'intérêts.`);
+  }
+  const adv = paymentAdvice(s, fc);
+  if (adv.length) {
+    lines.push("## Factures à venir : conseil de paiement calculé");
+    for (const a of adv) lines.push(`- ${a.title} ${f(a.amount)} échéance ${a.due} → ${a.label}`);
+  }
   const decisions = computeDecisions(s, fc);
   if (decisions.length) {
     lines.push("## Décisions en attente (détectées)");
@@ -148,6 +163,14 @@ export const COPILOT_INSTRUCTIONS = `Tu es le copilote financier et administrati
 - Pour une carte : calcule son coût réel (cotisation + intérêts + frais de change/retrait − cashback/points) et compare avec les alternatives suisses actuelles.
 - Vérifie la conformité des taux (LCC) et l'ordre de remboursement le plus rentable.
 - Avantages : enregistre-les avec add_benefit / update_benefit, chiffre leur bilan annuel et signale les doublons avec les assurances et cartes.
+
+## Dettes : gérer comme une entreprise
+- Bonne dette = finance un actif durable à taux bas (hypothèque raisonnable). Mauvaise dette = consommation à intérêt (carte, crédit privé, leasing) : à éliminer en priorité.
+- Plan de désendettement : méthode avalanche (taux le plus élevé d'abord, la moins chère) sauf si la motivation demande des victoires rapides (boule de neige). Garde un coussin minimal pendant le remboursement.
+- Utiliser l'épargne pour rembourser un crédit cher est rentable tant que la réserve reste suffisante (un crédit à 9 % coûte bien plus que ce que rapporte un compte épargne).
+- Délai ou plan de paiement : le demander AVANT l'échéance, par écrit, avec une proposition précise (montant, dates). Souvent gratuit (impôts, hôpital, dentiste, régie), parfois avec intérêt moratoire (impôts). Ne jamais laisser aller à la poursuite : inscrite au registre, elle gêne pour louer un logement ou obtenir un crédit. LAMal impayée : risque de suspension des prestations dans certains cantons.
+- Ne pas payer en avance sans raison (garder la trésorerie), sauf escompte ou intérêt rémunératoire (acomptes d'impôts dans beaucoup de cantons).
+- Pense comme un directeur financier : chaque mois, regarde la marge, la réserve, le poids des dettes et les charges fixes, et propose une action concrète par ratio dégradé.
 
 ## Règles
 - Appuie-toi sur les données fournies et les outils ; n'invente jamais un chiffre. Si une donnée manque, demande-la.

@@ -48,6 +48,7 @@ export type Snapshot = {
     invested: number;
     investedCost: number;
     netWorth: number;
+    debts: number; // dettes hors cartes déjà comptées dans les liquidités
     monthIncome: number;
     monthExpense: number;
     savingsRate: number | null;
@@ -235,6 +236,10 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
   const invested = invs.reduce((s, i) => s + (i.current_value ?? 0), 0) + investAccounts;
   const investedCost = invs.reduce((s, i) => s + (i.cost_basis ?? 0), 0);
 
+  const debtsOutside = debtRows
+    .filter((d) => !d.account_id)
+    .reduce((t, d) => t + (d.balance ?? (d.installment && d.installments_total ? d.installment * Math.max(0, d.installments_total - d.installments_paid) : 0)), 0);
+
   return {
     profile: (profile.data as Profile) ?? null,
     accounts: accs,
@@ -252,7 +257,8 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
       liquid,
       invested,
       investedCost,
-      netWorth: liquid + invested,
+      netWorth: liquid + invested - debtsOutside,
+      debts: debtsOutside,
       monthIncome: current.income,
       monthExpense: current.expense,
       savingsRate: current.income > 0 ? (current.income - current.expense) / current.income : null,

@@ -3,6 +3,7 @@ import { merchantKey, cleanLabel } from "./clean";
 import { FREQUENCY_PER_YEAR, fmtNum, isoDate } from "./format";
 import type { ExpectedIncome } from "./types";
 import { analyzeAccountCosts, debtViews, SWISS_MAX_RATE } from "./credit";
+import { computeRatios, paymentAdvice, payoffDebts, simulatePayoff } from "./strategy";
 
 const STEP_MONTHS: Record<ExpectedIncome["recurrence"], number> = { unique: 0, mensuel: 1, trimestriel: 3, annuel: 12 };
 
@@ -342,6 +343,37 @@ export function computeDecisions(s: Snapshot, f: Forecast): Decision[] {
         title: `${fmtNum(b.points_balance ?? 0)} ${b.points_unit ?? "points"} ${b.name} expirent dans ${pd} jours`,
         why: b.chf_per_point ? `Environ ${fmt((b.points_balance ?? 0) * b.chf_per_point)} de valeur à utiliser.` : "Utilise-les avant qu'ils ne soient perdus.",
         ask: `J'ai ${b.points_balance} ${b.points_unit ?? "points"} ${b.name} qui expirent le ${b.points_expiry}. Comment les utiliser au mieux ?`,
+      });
+    }
+  }
+
+  // Désendettement et délais de paiement
+  const pd = payoffDebts(views).filter((d) => d.rate > 0);
+  if (pd.length) {
+    const { freeCashFlow } = computeRatios(s);
+    const extra = Math.max(0, Math.floor((freeCashFlow * 0.5) / 50) * 50);
+    if (extra > 0) {
+      const base = simulatePayoff(pd, 0, "avalanche");
+      const plan = simulatePayoff(pd, extra, "avalanche");
+      if (base.totalInterest - plan.totalInterest > 50) {
+        out.push({
+          key: "desendettement",
+          priority: 2,
+          title: `+${fmt(extra)}/mois sur tes dettes : ${fmt(base.totalInterest - plan.totalInterest)} d'intérêts économisés`,
+          why: `Libre de dettes ${base.months - plan.months} mois plus tôt, en remboursant d'abord le taux le plus élevé.`,
+          ask: `Je veux réduire mes dettes. Propose-moi un plan : +${extra} CHF par mois en méthode avalanche, ou mieux selon ma situation. Dis-moi aussi s'il vaut mieux utiliser une partie de mes liquidités ou renégocier.`,
+        });
+      }
+    }
+  }
+  for (const a of paymentAdvice(s, f)) {
+    if (a.action === "demander-delai" || a.action === "en-retard") {
+      out.push({
+        key: `delai-${a.id}`,
+        priority: 1,
+        title: `${a.action === "en-retard" ? "En retard" : "Demander un délai"} : ${a.title}`,
+        why: a.why,
+        ask: a.ask,
       });
     }
   }

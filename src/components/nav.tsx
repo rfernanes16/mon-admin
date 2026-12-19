@@ -11,11 +11,13 @@ import {
   Sparkles,
   Settings,
   CreditCard,
+  Gauge,
 } from "lucide-react";
 import clsx from "clsx";
 
 export const NAV = [
   { href: "/", label: "Tableau de bord", short: "Accueil", icon: LayoutDashboard },
+  { href: "/pilotage", label: "Pilotage", short: "Pilotage", icon: Gauge },
   { href: "/transactions", label: "Transactions", short: "Opérations", icon: ArrowLeftRight },
   { href: "/budget", label: "Budget", short: "Budget", icon: PieChart },
   { href: "/credits", label: "Crédits & cartes", short: "Crédits", icon: CreditCard },
@@ -58,7 +60,7 @@ export function SideNav({ unread }: { unread: number }) {
 
 export function BottomNav({ unread }: { unread: number }) {
   const pathname = usePathname();
-  const items = NAV.filter((n) => n.href !== "/reglages" && n.href !== "/investissements" && n.href !== "/credits");
+  const items = NAV.filter((n) => n.href !== "/reglages" && n.href !== "/investissements" && n.href !== "/credits" && n.href !== "/pilotage");
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/90 backdrop-blur-lg md:hidden">
       <div className="mx-auto grid max-w-lg grid-cols-5">

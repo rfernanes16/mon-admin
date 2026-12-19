@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Plus, X } from "lucide-react";
 import type { Account, Category } from "@/lib/types";
 import { addTransaction } from "../actions";
@@ -15,7 +16,8 @@ export function AddTransaction({ accounts, categories }: { accounts: Account[]; 
       <button className="btn-ghost" onClick={() => setOpen(true)}>
         <Plus className="size-4" /> Saisir
       </button>
-      {open && (
+      {open &&
+        createPortal(
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => setOpen(false)}>
           <form
             ref={ref}
@@ -80,7 +82,8 @@ export function AddTransaction({ accounts, categories }: { accounts: Account[]; 
             </div>
             <button className="btn-primary w-full">Ajouter</button>
           </form>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

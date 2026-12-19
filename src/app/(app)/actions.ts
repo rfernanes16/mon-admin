@@ -75,6 +75,15 @@ export async function setBudget(categoryId: string, amount: number | null) {
   done("/budget");
 }
 
+export async function applyBudgetSuggestions(items: { id: string; amount: number }[]) {
+  const { supabase } = await requireUser();
+  for (const it of items.slice(0, 50)) {
+    if (!Number.isFinite(it.amount) || it.amount < 0) continue;
+    await supabase.from("categories").update({ monthly_budget: it.amount }).eq("id", it.id);
+  }
+  done("/budget");
+}
+
 export async function deleteCategory(formData: FormData) {
   const { supabase } = await requireUser();
   await supabase.from("categories").delete().eq("id", str(formData, "id")!);
@@ -395,6 +404,14 @@ export async function saveProfile(formData: FormData) {
       emergency_fund_months: num(formData, "emergency_fund_months"),
       risk_profile: str(formData, "risk_profile"),
       goals: str(formData, "goals"),
+      canton: str(formData, "canton"),
+      birth_year: num(formData, "birth_year"),
+      civil_status: str(formData, "civil_status"),
+      children: num(formData, "children") ?? 0,
+      employment: str(formData, "employment"),
+      lpp_affiliated: str(formData, "lpp_affiliated") == null ? null : str(formData, "lpp_affiliated") === "true",
+      housing: str(formData, "housing"),
+      lamal_franchise: num(formData, "lamal_franchise"),
       updated_at: new Date().toISOString(),
     })
     .eq("user_id", user.id);
@@ -429,4 +446,36 @@ export async function runReviewNow() {
   const res = await weeklyReview(supabase, user.id);
   done("/copilote");
   return res;
+}
+
+// ---------------------------------------------------------------------------
+// Revenus prévus
+// ---------------------------------------------------------------------------
+export async function saveExpectedIncome(formData: FormData) {
+  const { supabase } = await requireUser();
+  const id = str(formData, "id");
+  const amount = num(formData, "amount");
+  const expected_date = str(formData, "expected_date");
+  if (!amount || amount <= 0) throw new Error("Montant invalide");
+  if (!expected_date) throw new Error("Date effective manquante");
+  const row = {
+    label: str(formData, "label") ?? "Revenu",
+    amount,
+    expected_date,
+    recurrence: str(formData, "recurrence") ?? "unique",
+    until_date: str(formData, "until_date"),
+    certainty: str(formData, "certainty") ?? "sur",
+    notes: str(formData, "notes"),
+  };
+  const { error } = id
+    ? await supabase.from("expected_incomes").update(row).eq("id", id)
+    : await supabase.from("expected_incomes").insert(row);
+  if (error) throw new Error(error.message);
+  done("/copilote");
+}
+
+export async function deleteExpectedIncome(formData: FormData) {
+  const { supabase } = await requireUser();
+  await supabase.from("expected_incomes").delete().eq("id", str(formData, "id")!);
+  done("/copilote");
 }

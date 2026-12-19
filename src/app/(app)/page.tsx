@@ -7,6 +7,7 @@ import { dateFr, fmtNum } from "@/lib/format";
 import type { Insight } from "@/lib/types";
 import { Amount, Dot, Empty, Progress, SeverityDot } from "@/components/ui";
 import { CashflowChart, DonutChart } from "@/components/charts";
+import { TresorerieSection } from "./tresorerie-section";
 
 function greeting() {
   const h = Number(new Date().toLocaleString("fr-CH", { hour: "numeric", hour12: false, timeZone: "Europe/Zurich" }));
@@ -124,6 +125,8 @@ export default async function Dashboard() {
         </div>
       </section>
 
+      <TresorerieSection s={s} />
+
       {/* Copilote */}
       <section className="card card-pad rise border-sage/20 bg-gradient-to-br from-sage/[0.06] via-panel/80 to-panel/80">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -222,8 +225,8 @@ export default async function Dashboard() {
         </div>
       </section>
 
-      <section className="grid gap-6 lg:grid-cols-[1fr_1fr]">
-        <div className="card card-pad rise">
+      <section className="grid items-stretch gap-6 lg:grid-cols-[1.25fr_1fr]">
+        <div className="card card-pad rise h-full">
           <div className="mb-4 flex items-center justify-between">
             <p className="eyebrow">Dépenses du mois</p>
             <Link href="/budget" className="text-xs text-ink-mute hover:text-ink">
@@ -265,9 +268,7 @@ export default async function Dashboard() {
             </div>
           )}
         </div>
-
-        <div className="space-y-6">
-          <div className="card card-pad rise">
+          <div className="card card-pad rise flex h-full flex-col">
             <div className="mb-3 flex items-center justify-between">
               <p className="eyebrow">Comptes</p>
               <Link href="/reglages" className="text-xs text-ink-mute hover:text-ink">
@@ -290,38 +291,60 @@ export default async function Dashboard() {
                 </li>
               ))}
             </ul>
-          </div>
-
-          <div className="card card-pad rise">
-            <div className="mb-3 flex items-center justify-between">
-              <p className="eyebrow">Dernières opérations</p>
-              <Link href="/transactions" className="text-xs text-ink-mute hover:text-ink">
-                Tout voir
-              </Link>
+            <div className="mt-auto flex items-center justify-between border-t border-line pt-3 text-sm">
+              <span className="text-ink-mute">Total</span>
+              <Amount value={s.accounts.reduce((sum, a) => sum + a.balance, 0)} />
             </div>
-            {recent.length ? (
-              <ul>
-                {recent.map((tx) => {
-                  const c = tx.category_id ? catById.get(tx.category_id) : null;
-                  return (
-                    <li key={tx.id} className="flex items-center gap-3 py-2">
-                      <Dot color={c?.color} />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm" title={tx.description}>{cleanLabel(tx.description)}</p>
-                        <p className="text-xs text-ink-mute">
-                          {dateFr(tx.date, { day: "numeric", month: "short" })} · {c?.name ?? "Non catégorisé"} · {accById.get(tx.account_id)?.name}
-                        </p>
-                      </div>
-                      <Amount value={tx.amount} sign className={tx.amount > 0 ? "text-sage" : ""} />
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <Empty title="Aucune opération">Importe ton premier relevé pour démarrer.</Empty>
-            )}
           </div>
+      </section>
+
+      <section className="card rise overflow-hidden">
+        <div className="flex items-center justify-between px-5 pb-3 pt-5 md:px-6">
+          <p className="eyebrow">Dernières opérations</p>
+          <Link href="/transactions" className="text-xs text-ink-mute hover:text-ink">
+            Tout voir
+          </Link>
         </div>
+        {recent.length ? (
+          <div>
+            <div className="hidden grid-cols-[5.5rem_minmax(0,1fr)_12rem_10rem_8.5rem] gap-4 border-y border-line px-6 py-2 text-[11px] uppercase tracking-[0.12em] text-ink-mute md:grid">
+              <span>Date</span>
+              <span>Opération</span>
+              <span>Catégorie</span>
+              <span>Compte</span>
+              <span className="text-right">Montant</span>
+            </div>
+            {recent.map((tx) => {
+              const c = tx.category_id ? catById.get(tx.category_id) : null;
+              return (
+                <Link
+                  href="/transactions"
+                  key={tx.id}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 border-b border-line/50 px-5 py-2.5 transition-colors last:border-0 hover:bg-panel-2/50 md:grid-cols-[5.5rem_minmax(0,1fr)_12rem_10rem_8.5rem] md:px-6"
+                >
+                  <span className="num hidden text-xs text-ink-mute md:block">{dateFr(tx.date, { day: "numeric", month: "short" })}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm" title={tx.description}>
+                      {cleanLabel(tx.description)}
+                    </span>
+                    <span className="block truncate text-xs text-ink-mute md:hidden">
+                      {dateFr(tx.date, { day: "numeric", month: "short" })} · {c?.name ?? "À catégoriser"}
+                    </span>
+                  </span>
+                  <span className="hidden items-center gap-2 truncate text-xs text-ink-soft md:flex">
+                    <Dot color={c?.color} /> <span className={c ? "" : "text-gold"}>{c?.name ?? "À catégoriser"}</span>
+                  </span>
+                  <span className="hidden truncate text-xs text-ink-mute md:block">{accById.get(tx.account_id)?.name}</span>
+                  <Amount value={tx.amount} sign className={`text-right text-sm ${tx.amount > 0 ? "text-sage" : ""}`} />
+                </Link>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="px-6 pb-6">
+            <Empty title="Aucune opération">Importe ton premier relevé pour démarrer.</Empty>
+          </div>
+        )}
       </section>
     </div>
   );

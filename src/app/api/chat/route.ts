@@ -11,8 +11,9 @@ import { loadSnapshot } from "@/lib/finance";
 import { COPILOT_INSTRUCTIONS, snapshotToContext } from "@/lib/copilot/context";
 import { copilotConfigured, copilotModel } from "@/lib/copilot/model";
 import { copilotTools } from "@/lib/copilot/tools";
+import { anthropic } from "@ai-sdk/anthropic";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 export async function POST(req: Request) {
   const supabase = await createClient();
@@ -37,8 +38,19 @@ export async function POST(req: Request) {
       (mem.data ?? []).map((m) => m.fact),
     )}`,
     messages: await convertToModelMessages(messages.slice(-30)),
-    tools: copilotTools(supabase),
-    stopWhen: isStepCount(6),
+    tools: {
+      ...copilotTools(supabase),
+      // Recherche web (chiffres légaux de l'année, primes, taux de référence…) : seulement avec une clé Anthropic directe
+      ...(process.env.ANTHROPIC_API_KEY
+        ? {
+            web_search: anthropic.tools.webSearch_20250305({
+              maxUses: 4,
+              userLocation: { type: "approximate", country: "CH", timezone: "Europe/Zurich" },
+            }),
+          }
+        : {}),
+    },
+    stopWhen: isStepCount(10),
   });
 
   return createUIMessageStreamResponse({

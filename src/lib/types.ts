@@ -87,6 +87,18 @@ export type Deadline = {
   notes: string | null;
 };
 
+export type ExpectedIncome = {
+  id: string;
+  label: string;
+  amount: number;
+  expected_date: string;
+  recurrence: "unique" | "mensuel" | "trimestriel" | "annuel";
+  until_date: string | null;
+  account_id: string | null;
+  certainty: "sur" | "probable" | "incertain";
+  notes: string | null;
+};
+
 export type Investment = {
   id: string;
   name: string;
@@ -120,4 +132,12 @@ export type Profile = {
   emergency_fund_months: number | null;
   risk_profile: "prudent" | "equilibre" | "dynamique" | null;
   goals: string | null;
+  canton: string | null;
+  birth_year: number | null;
+  civil_status: "celibataire" | "marie" | "partenariat" | "divorce" | "veuf" | "concubinage" | null;
+  children: number | null;
+  employment: "salarie" | "independant" | "mixte" | "sans_activite" | "retraite" | null;
+  lpp_affiliated: boolean | null;
+  housing: "locataire" | "proprietaire" | "autre" | null;
+  lamal_franchise: number | null;
 };

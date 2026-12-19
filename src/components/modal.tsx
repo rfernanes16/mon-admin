@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 /** Bouton + fenêtre contenant un formulaire branché sur une server action. */
@@ -24,12 +25,23 @@ export function FormModal({
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [open]);
   return (
     <>
       <button type="button" className={triggerClassName} onClick={() => setOpen(true)}>
         {trigger}
       </button>
-      {open && (
+      {open &&
+        createPortal(
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm" onClick={() => setOpen(false)}>
           <form
             encType={encType}
@@ -60,7 +72,8 @@ export function FormModal({
               {pending ? "Enregistrement…" : submitLabel}
             </button>
           </form>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

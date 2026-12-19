@@ -1,6 +1,6 @@
 import Link from "next/link";
 import clsx from "clsx";
-import { CalendarPlus, FilePlus2, Link2, Paperclip, ShieldPlus } from "lucide-react";
+import { CalendarPlus, FilePlus2, Link2, Paperclip, ShieldPlus, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import type { Category, Contract, Deadline, DocumentRow } from "@/lib/types";
 import { FREQUENCY_PER_YEAR, dateFr, daysUntil, fmtNum } from "@/lib/format";
@@ -432,6 +432,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                       <input type="hidden" name="id" value={c.id} />
                       <button className="text-ink-mute hover:text-coral">Terminer</button>
                     </form>
+                    <Link
+                      href={`/copilote?q=${encodeURIComponent(`Revois avec moi le contrat « ${c.name} »${c.provider ? ` (${c.provider})` : ""} : prix par rapport au marché suisse, couverture utile ou en doublon, conditions et délai de résiliation. Recommande garder, renégocier ou résilier, et prépare la lettre si besoin.`)}`}
+                      className="ml-auto inline-flex items-center gap-1 text-sage hover:underline"
+                    >
+                      <Sparkles className="size-3.5" /> Revoir avec le copilote
+                    </Link>
                   </div>
                 </div>
               );

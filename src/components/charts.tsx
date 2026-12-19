@@ -1,6 +1,6 @@
 "use client";
 
-import { Bar, BarChart, CartesianGrid, Cell, Line, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis, PieChart, Pie } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, ComposedChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, PieChart, Pie } from "recharts";
 import { fmtNum } from "@/lib/format";
 
 const fmt = (v: number) => fmtNum(v);
@@ -82,6 +82,54 @@ export function ValueBars({ data }: { data: { name: string; value: number; color
             ))}
           </Bar>
         </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+const dayShort = (iso: string) => {
+  const [, m, d] = iso.split("-").map(Number);
+  return `${d} ${["janv", "févr", "mars", "avr", "mai", "juin", "juil", "août", "sept", "oct", "nov", "déc"][m - 1]}`;
+};
+
+function ForecastTooltip({ active, payload, label }: { active?: boolean; payload?: TooltipEntry[]; label?: string }) {
+  if (!active || !payload?.length || !label) return null;
+  return (
+    <div className="rounded-xl border border-line-strong bg-panel-2/95 px-3 py-2 text-xs shadow-xl backdrop-blur">
+      <p className="mb-1 text-ink-mute">{dayShort(label)}</p>
+      <p className="num text-ink">{fmt(payload[0].value ?? 0)} CHF</p>
+    </div>
+  );
+}
+
+/** Solde prévu des liquidités, jour par jour, avec la ligne du coussin minimal. */
+export function ForecastChart({ data, buffer }: { data: { date: string; balance: number }[]; buffer: number }) {
+  const min = Math.min(...data.map((d) => d.balance), buffer);
+  return (
+    <div className="h-56 w-full">
+      <ResponsiveContainer>
+        <AreaChart data={data} margin={{ top: 8, right: 4, left: -12, bottom: 0 }}>
+          <defs>
+            <linearGradient id="fc" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#7dd3a8" stopOpacity={0.35} />
+              <stop offset="100%" stopColor="#7dd3a8" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid vertical={false} stroke="#262e2b" strokeDasharray="2 4" />
+          <XAxis dataKey="date" tickFormatter={dayShort} minTickGap={36} tick={{ fill: "#7c8780", fontSize: 11 }} axisLine={false} tickLine={false} />
+          <YAxis
+            domain={[Math.min(0, Math.floor(min / 1000) * 1000), "auto"]}
+            tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${Math.round(v / 100) / 10}k` : v)}
+            tick={{ fill: "#7c8780", fontSize: 11 }}
+            axisLine={false}
+            tickLine={false}
+            width={44}
+          />
+          <Tooltip content={<ForecastTooltip />} cursor={{ stroke: "rgba(255,255,255,0.15)" }} />
+          <ReferenceLine y={buffer} stroke="#e3c27a" strokeDasharray="4 4" strokeOpacity={0.7} />
+          {min < 0 && <ReferenceLine y={0} stroke="#f28b7d" strokeOpacity={0.6} />}
+          <Area dataKey="balance" name="Solde prévu" stroke="#7dd3a8" strokeWidth={2} fill="url(#fc)" type="monotone" isAnimationActive={false} />
+        </AreaChart>
       </ResponsiveContainer>
     </div>
   );

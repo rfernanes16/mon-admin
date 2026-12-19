@@ -7,6 +7,8 @@ import { archiveAccount, deleteCategory, saveAccount, saveCategory, saveProfile 
 
 export const metadata = { title: "Réglages" };
 
+const CANTONS = ["AG","AI","AR","BE","BL","BS","FR","GE","GL","GR","JU","LU","NE","NW","OW","SG","SH","SO","SZ","TG","TI","UR","VD","VS","ZG","ZH"];
+
 const ACCOUNT_KINDS: Record<Account["kind"], string> = {
   courant: "Compte courant",
   epargne: "Épargne",
@@ -142,6 +144,66 @@ export default async function SettingsPage() {
                 <option value="prudent">Prudent : je veux surtout éviter les pertes</option>
                 <option value="equilibre">Équilibré : un peu de risque pour plus de rendement</option>
                 <option value="dynamique">Dynamique : horizon long, j&apos;accepte les fortes variations</option>
+              </select>
+            </Field>
+            <Field label="Canton">
+              <select name="canton" className="input" defaultValue={profile?.canton ?? ""}>
+                <option value="">—</option>
+                {CANTONS.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Année de naissance">
+              <input name="birth_year" className="input num" inputMode="numeric" defaultValue={profile?.birth_year ?? ""} />
+            </Field>
+            <Field label="État civil">
+              <select name="civil_status" className="input" defaultValue={profile?.civil_status ?? ""}>
+                <option value="">—</option>
+                <option value="celibataire">Célibataire</option>
+                <option value="concubinage">Concubinage</option>
+                <option value="marie">Marié·e</option>
+                <option value="partenariat">Partenariat enregistré</option>
+                <option value="divorce">Divorcé·e</option>
+                <option value="veuf">Veuf·ve</option>
+              </select>
+            </Field>
+            <Field label="Enfants à charge">
+              <input name="children" className="input num" inputMode="numeric" defaultValue={profile?.children ?? 0} />
+            </Field>
+            <Field label="Activité">
+              <select name="employment" className="input" defaultValue={profile?.employment ?? ""}>
+                <option value="">—</option>
+                <option value="salarie">Salarié·e</option>
+                <option value="independant">Indépendant·e</option>
+                <option value="mixte">Salarié·e + indépendant·e</option>
+                <option value="sans_activite">Sans activité</option>
+                <option value="retraite">Retraité·e</option>
+              </select>
+            </Field>
+            <Field label="Affilié à une caisse de pension (LPP)">
+              <select name="lpp_affiliated" className="input" defaultValue={profile?.lpp_affiliated == null ? "" : String(profile.lpp_affiliated)}>
+                <option value="">—</option>
+                <option value="true">Oui</option>
+                <option value="false">Non</option>
+              </select>
+            </Field>
+            <Field label="Logement">
+              <select name="housing" className="input" defaultValue={profile?.housing ?? ""}>
+                <option value="">—</option>
+                <option value="locataire">Locataire</option>
+                <option value="proprietaire">Propriétaire</option>
+                <option value="autre">Autre</option>
+              </select>
+            </Field>
+            <Field label="Franchise LAMal (CHF)">
+              <select name="lamal_franchise" className="input" defaultValue={profile?.lamal_franchise ?? ""}>
+                <option value="">—</option>
+                {[300, 500, 1000, 1500, 2000, 2500].map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
               </select>
             </Field>
           </div>

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, isToolUIPart, getToolName } from "ai";
 import ReactMarkdown from "react-markdown";
-import { ArrowUp, Sparkles, Square } from "lucide-react";
+import { ArrowUp, RotateCcw, Sparkles, Square } from "lucide-react";
 
 const TOOL_LABELS: Record<string, string> = {
   search_transactions: "Recherche dans tes transactions",
@@ -13,28 +13,69 @@ const TOOL_LABELS: Record<string, string> = {
   set_budget: "Budget mis à jour",
   add_deadline: "Échéance ajoutée",
   add_category_rule: "Règle de catégorie créée",
+  add_contract: "Contrat ajouté",
+  add_expected_income: "Revenu prévu enregistré",
+  remove_expected_income: "Revenu prévu supprimé",
+  update_contract: "Contrat mis à jour",
+  save_decision: "Décision enregistrée",
+  web_search: "Recherche de sources officielles",
 };
 
-export function Chat({ enabled, starters }: { enabled: boolean; starters: string[] }) {
-  const { messages, sendMessage, status, stop, error } = useChat({
+const STORAGE_KEY = "mon-admin:chat";
+
+export function Chat({ enabled, starters, initialPrompt }: { enabled: boolean; starters: string[]; initialPrompt?: string }) {
+  const { messages, sendMessage, status, stop, error, setMessages } = useChat({
     transport: new DefaultChatTransport({ api: "/api/chat" }),
   });
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const busy = status === "submitted" || status === "streaming";
 
+  // Conversation conservée dans le navigateur
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) setMessages(JSON.parse(saved));
+    } catch {}
+  }, [setMessages]);
+  useEffect(() => {
+    if (!restored.current || status === "streaming") return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-60)));
+    } catch {}
+  }, [messages, status]);
+
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages]);
+
+  // Démarrage d'un parcours depuis un lien (?q=...)
+  const autoSent = useRef(false);
+  useEffect(() => {
+    if (!initialPrompt || !enabled || autoSent.current) return;
+    autoSent.current = true;
+    sendMessage({ text: initialPrompt });
+  }, [initialPrompt, enabled, sendMessage]);
 
   useEffect(() => {
     const handler = (e: Event) => {
       const text = (e as CustomEvent<string>).detail;
       if (text) setInput(text);
     };
+    const sender = (e: Event) => {
+      const text = (e as CustomEvent<string>).detail;
+      if (text && enabled) sendMessage({ text });
+    };
     window.addEventListener("copilot:ask", handler);
-    return () => window.removeEventListener("copilot:ask", handler);
-  }, []);
+    window.addEventListener("copilot:send", sender);
+    return () => {
+      window.removeEventListener("copilot:ask", handler);
+      window.removeEventListener("copilot:send", sender);
+    };
+  }, [enabled, sendMessage]);
 
   const send = (text: string) => {
     if (!text.trim() || busy) return;
@@ -43,7 +84,22 @@ export function Chat({ enabled, starters }: { enabled: boolean; starters: string
   };
 
   return (
-    <section className="card flex h-[calc(100vh-14rem)] min-h-[520px] flex-col overflow-hidden">
+    <section id="chat" className="card flex h-[calc(100vh-12rem)] min-h-[560px] flex-col overflow-hidden">
+      {messages.length > 0 && (
+        <div className="flex items-center justify-between border-b border-line px-5 py-2.5">
+          <p className="eyebrow">Conversation</p>
+          <button
+            onClick={() => {
+              stop();
+              setMessages([]);
+              localStorage.removeItem(STORAGE_KEY);
+            }}
+            className="flex items-center gap-1.5 text-xs text-ink-mute hover:text-ink"
+          >
+            <RotateCcw className="size-3.5" /> Nouvelle conversation
+          </button>
+        </div>
+      )}
       <div className="flex-1 space-y-5 overflow-y-auto p-5 md:p-6">
         {messages.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center text-center">

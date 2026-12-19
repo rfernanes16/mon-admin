@@ -5,33 +5,36 @@ import { PageHeader } from "@/components/ui";
 import { Chat } from "./chat";
 import { InsightFeed } from "./insight-feed";
 import { deleteMemory } from "../actions";
+import { Playbooks } from "./playbooks";
 
 export const metadata = { title: "Copilote" };
 
-export default async function CopilotPage() {
+export default async function CopilotPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const { q } = await searchParams;
   const supabase = await createClient();
   const [{ data: ins }, { data: mem }, { data: profile }] = await Promise.all([
     supabase.from("insights").select("*").eq("dismissed", false).order("created_at", { ascending: false }).limit(40),
     supabase.from("copilot_memory").select("id,fact,created_at").order("created_at", { ascending: false }),
-    supabase.from("profiles").select("display_name,monthly_income,goals").maybeSingle(),
+    supabase.from("profiles").select("display_name,monthly_income,goals,canton").maybeSingle(),
   ]);
   const insights = (ins ?? []) as Insight[];
   const memory = mem ?? [];
-  const profileIncomplete = !profile?.monthly_income || !profile?.goals;
+  const profileIncomplete = !profile?.monthly_income || !profile?.goals || !profile?.canton;
 
   const starters = [
     profileIncomplete ? "Pose-moi les questions dont tu as besoin pour bien me conseiller." : "Fais-moi un point rapide sur ce mois.",
     "Combien je peux épargner par mois sans me serrer la ceinture ?",
     "Quels abonnements ou contrats pourrais-je réduire ?",
-    "Est-ce que je devrais verser plus dans mon 3e pilier cette année ?",
+    "Est-ce que je devrais verser dans mon 3e pilier avant le 31 décembre ?",
   ];
 
   return (
     <div>
       <PageHeader eyebrow="Ton copilote" title="Copilote" />
       <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
-        <Chat enabled={copilotConfigured()} starters={starters} />
+        <Chat enabled={copilotConfigured()} starters={starters} initialPrompt={q} />
         <aside className="space-y-6">
+          <Playbooks enabled={copilotConfigured()} />
           <InsightFeed insights={insights} />
           <div className="card card-pad">
             <p className="eyebrow mb-3">Ce que le copilote sait de toi</p>

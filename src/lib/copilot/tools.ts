@@ -60,6 +60,14 @@ export function copilotTools(supabase: SupabaseClient) {
         emergency_fund_months: z.number().min(0).max(36).optional(),
         risk_profile: z.enum(["prudent", "equilibre", "dynamique"]).optional(),
         goals: z.string().optional(),
+        canton: z.string().optional().describe("Abréviation du canton, ex. VD, GE, FR"),
+        birth_year: z.number().int().optional(),
+        civil_status: z.enum(["celibataire", "marie", "partenariat", "divorce", "veuf", "concubinage"]).optional(),
+        children: z.number().int().min(0).optional(),
+        employment: z.enum(["salarie", "independant", "mixte", "sans_activite", "retraite"]).optional(),
+        lpp_affiliated: z.boolean().optional(),
+        housing: z.enum(["locataire", "proprietaire", "autre"]).optional(),
+        lamal_franchise: z.number().int().optional(),
       }),
       execute: async (fields) => {
         const { data: auth } = await supabase.auth.getUser();
@@ -93,6 +101,93 @@ export function copilotTools(supabase: SupabaseClient) {
       execute: async (d) => {
         const { error } = await supabase.from("deadlines").insert(d);
         return error ? { error: error.message } : { ok: true };
+      },
+    }),
+
+    add_expected_income: tool({
+      description:
+        "Enregistre un revenu attendu avec sa date effective (salaire, 13e, bonus, remboursement, loyer perçu...). Pour un salaire, mets la prochaine date de versement et recurrence=mensuel.",
+      inputSchema: z.object({
+        label: z.string(),
+        amount: z.number().positive().describe("Montant net en CHF"),
+        expected_date: z.string().describe("Date effective du (prochain) versement, AAAA-MM-JJ"),
+        recurrence: z.enum(["unique", "mensuel", "trimestriel", "annuel"]).default("unique"),
+        until_date: z.string().optional().describe("Dernière date si le revenu s'arrête, AAAA-MM-JJ"),
+        certainty: z.enum(["sur", "probable", "incertain"]).default("sur"),
+        notes: z.string().optional(),
+      }),
+      execute: async (d) => {
+        const { error } = await supabase.from("expected_incomes").insert(d);
+        return error ? { error: error.message } : { ok: true };
+      },
+    }),
+
+    remove_expected_income: tool({
+      description: "Supprime un revenu prévu (par son libellé) s'il n'est plus d'actualité.",
+      inputSchema: z.object({ label: z.string() }),
+      execute: async ({ label }) => {
+        const { data } = await supabase.from("expected_incomes").select("id,label").ilike("label", `%${label}%`);
+        if (!data?.length) return { error: "Aucun revenu prévu trouvé" };
+        if (data.length > 1) return { error: `Plusieurs correspondances : ${data.map((x) => x.label).join(", ")}` };
+        const { error } = await supabase.from("expected_incomes").delete().eq("id", data[0].id);
+        return error ? { error: error.message } : { ok: true };
+      },
+    }),
+
+    add_contract: tool({
+      description: "Ajoute un contrat (assurance, abonnement, bail, leasing, crédit).",
+      inputSchema: z.object({
+        name: z.string(),
+        kind: z.enum(["assurance", "abonnement", "bail", "leasing", "credit", "autre"]),
+        provider: z.string().optional(),
+        amount: z.number().optional(),
+        frequency: z.enum(["mensuel", "trimestriel", "semestriel", "annuel", "unique"]).optional(),
+        end_date: z.string().optional().describe("Prochaine échéance AAAA-MM-JJ"),
+        notice_period_days: z.number().int().optional(),
+        notes: z.string().optional(),
+      }),
+      execute: async (c) => {
+        const { error } = await supabase.from("contracts").insert(c);
+        return error ? { error: error.message } : { ok: true };
+      },
+    }),
+
+    update_contract: tool({
+      description: "Met à jour un contrat existant (trouvé par son nom) : montant, échéance, préavis, notes, ou le désactive s'il est résilié.",
+      inputSchema: z.object({
+        name: z.string().describe("Nom (ou partie du nom) du contrat"),
+        amount: z.number().optional(),
+        frequency: z.enum(["mensuel", "trimestriel", "semestriel", "annuel", "unique"]).optional(),
+        end_date: z.string().optional(),
+        notice_period_days: z.number().int().optional(),
+        notes: z.string().optional(),
+        active: z.boolean().optional(),
+      }),
+      execute: async ({ name, ...fields }) => {
+        const { data } = await supabase.from("contracts").select("id,name").ilike("name", `%${name}%`).limit(2);
+        if (!data?.length) return { error: `Contrat « ${name} » introuvable` };
+        if (data.length > 1) return { error: `Plusieurs contrats correspondent : ${data.map((d) => d.name).join(", ")}` };
+        const { error } = await supabase.from("contracts").update(fields).eq("id", data[0].id);
+        return error ? { error: error.message } : { ok: true, contract: data[0].name };
+      },
+    }),
+
+    save_decision: tool({
+      description:
+        "Enregistre une décision ou une recommandation validée avec l'utilisateur (visible dans Bilans & alertes), avec une échéance de suivi optionnelle.",
+      inputSchema: z.object({
+        title: z.string().describe("Décision en une phrase, ex. 'Passer à la franchise 2500 chez X au 1er janvier'"),
+        details: z.string().describe("Pourquoi, gain estimé, étapes (Markdown court)"),
+        follow_up_date: z.string().optional().describe("Date AAAA-MM-JJ pour l'action à faire"),
+        follow_up_title: z.string().optional(),
+      }),
+      execute: async ({ title, details, follow_up_date, follow_up_title }) => {
+        const { error } = await supabase.from("insights").insert({ kind: "suggestion", severity: "info", title: `Décision : ${title}`, body: details });
+        if (error) return { error: error.message };
+        if (follow_up_date) {
+          await supabase.from("deadlines").insert({ title: follow_up_title ?? title, due_date: follow_up_date, kind: "autre" });
+        }
+        return { ok: true };
       },
     }),
 

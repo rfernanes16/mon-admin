@@ -5,6 +5,7 @@ import type {
   Contract,
   Deadline,
   DocumentRow,
+  ExpectedIncome,
   Investment,
   Profile,
   Transaction,
@@ -37,6 +38,7 @@ export type Snapshot = {
   documents: DocumentRow[];
   deadlines: Deadline[];
   investments: Investment[];
+  expectedIncomes: ExpectedIncome[];
   totals: {
     liquid: number;
     invested: number;
@@ -62,7 +64,7 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
   const now = new Date();
   const from = isoDate(new Date(now.getFullYear(), now.getMonth() - 11, 1));
 
-  const [profile, accounts, categories, transactions, contracts, documents, deadlines, investments] =
+  const [profile, accounts, categories, transactions, contracts, documents, deadlines, investments, expected] =
     await Promise.all([
       supabase.from("profiles").select("*").eq("user_id", userId).maybeSingle(),
       supabase.from("account_balances").select("*").eq("user_id", userId).eq("archived", false).order("name"),
@@ -78,6 +80,7 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
       supabase.from("documents").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(500),
       supabase.from("deadlines").select("*").eq("user_id", userId).eq("done", false).order("due_date"),
       supabase.from("investments").select("*").eq("user_id", userId).order("name"),
+      supabase.from("expected_incomes").select("*").eq("user_id", userId).order("expected_date"),
     ]);
 
   const cats = (categories.data ?? []) as Category[];
@@ -205,6 +208,8 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
     documents: docs,
     deadlines: (deadlines.data ?? []) as Deadline[],
     investments: invs,
+    // table absente tant que la migration 0003 n'est pas passée → liste vide
+    expectedIncomes: ((expected.data ?? []) as ExpectedIncome[]).map((e) => ({ ...e, amount: Number(e.amount) })),
     totals: {
       liquid,
       invested,

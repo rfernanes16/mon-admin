@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
 
+// App 100 % personnelle et authentifiée : toutes les pages sont dynamiques,
+// on n'active donc pas cacheComponents.
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
   turbopack: {
     rules: {
       "*.css": {
@@ -11,6 +10,9 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  experimental: {
+    serverActions: { bodySizeLimit: "10mb" },
   },
 };
 

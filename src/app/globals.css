@@ -1,26 +1,159 @@
 @import "tailwindcss";
 
+/* Palette « encre & sauge » : sombre, calme, chiffres lisibles */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #0c0f0e;
+  --bg-soft: #121615;
+  --panel: #161b19;
+  --panel-2: #1c2220;
+  --line: #262e2b;
+  --line-strong: #34403b;
+  --ink: #ecefe9;
+  --ink-soft: #b4bdb6;
+  --ink-mute: #7c8780;
+  --sage: #7dd3a8;
+  --sage-deep: #2f6b52;
+  --gold: #e3c27a;
+  --coral: #f28b7d;
+  --sky: #8ab4f8;
+  --violet: #b8a1f0;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-bg: var(--bg);
+  --color-bg-soft: var(--bg-soft);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-mute: var(--ink-mute);
+  --color-sage: var(--sage);
+  --color-sage-deep: var(--sage-deep);
+  --color-gold: var(--gold);
+  --color-coral: var(--coral);
+  --color-sky: var(--sky);
+  --color-violet: var(--violet);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-display-serif);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgba(125, 211, 168, 0.07), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(227, 194, 122, 0.05), transparent 60%),
+    var(--bg);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-feature-settings: "ss01", "cv11";
+}
+
+::selection {
+  background: rgba(125, 211, 168, 0.3);
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-panel/80 backdrop-blur-sm;
+  }
+  .card-pad {
+    @apply p-5 md:p-6;
+  }
+  .eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-[0.14em] text-ink-mute;
+  }
+  .display {
+    font-family: var(--font-display-serif), Georgia, serif;
+    @apply font-normal tracking-tight;
+  }
+  .num {
+    @apply tabular-nums;
+    font-feature-settings: "tnum";
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition
+      disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 bg-sage text-[#08110d] hover:bg-[#95e0ba] active:scale-[0.98];
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 border border-line bg-panel-2 text-ink-soft hover:border-line-strong hover:text-ink;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 text-coral hover:bg-coral/10;
+  }
+  .input {
+    @apply w-full rounded-xl border border-line bg-bg-soft px-3 py-2 text-sm text-ink placeholder:text-ink-mute
+      outline-none transition focus:border-sage/60 focus:ring-2 focus:ring-sage/15;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-medium text-ink-soft;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-panel-2 px-2.5 py-0.5 text-xs text-ink-soft;
+  }
+  .table-row {
+    @apply border-b border-line/70 last:border-0 hover:bg-panel-2/60 transition-colors;
+  }
+}
+
+/* Barres de progression animées */
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+.bar-grow {
+  transform-origin: left;
+  animation: grow 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.rise {
+  animation: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-grow,
+  .rise {
+    animation: none;
+  }
+}
+
+/* Markdown du copilote */
+.prose-copilot p {
+  margin: 0.4em 0;
+}
+.prose-copilot ul {
+  list-style: disc;
+  padding-left: 1.2em;
+  margin: 0.4em 0;
+}
+.prose-copilot ol {
+  list-style: decimal;
+  padding-left: 1.2em;
+}
+.prose-copilot li {
+  margin: 0.2em 0;
+}
+.prose-copilot strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.prose-copilot h3,
+.prose-copilot h4 {
+  font-weight: 600;
+  margin-top: 0.6em;
 }

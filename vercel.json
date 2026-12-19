@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "copilote-quotidien": {
+      "schedule": "0 7 * * *",
+      "timezone": "Europe/Zurich",
+      "path": "/api/cron/daily",
+      "requestMethod": "GET"
+    }
+  }
+}

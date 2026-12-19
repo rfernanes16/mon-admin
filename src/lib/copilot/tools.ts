@@ -172,6 +172,112 @@ export function copilotTools(supabase: SupabaseClient) {
       },
     }),
 
+    add_debt: tool({
+      description: "Ajoute un crédit, un plan de paiement d'une facture, un leasing, une hypothèque ou une carte de crédit.",
+      inputSchema: z.object({
+        name: z.string(),
+        kind: z.enum(["plan_paiement", "credit_prive", "leasing", "hypotheque", "carte_credit", "pret_personnel", "autre"]),
+        lender: z.string().optional(),
+        original_amount: z.number().optional(),
+        balance: z.number().optional().describe("Solde restant dû"),
+        interest_rate: z.number().optional().describe("Taux annuel effectif en %"),
+        installment: z.number().optional().describe("Montant d'une échéance"),
+        frequency: z.enum(["mensuel", "trimestriel", "semestriel", "annuel", "unique"]).optional(),
+        next_due_date: z.string().optional().describe("AAAA-MM-JJ"),
+        end_date: z.string().optional(),
+        installments_total: z.number().int().optional(),
+        installments_paid: z.number().int().optional(),
+        credit_limit: z.number().optional(),
+        annual_fee: z.number().optional(),
+        payment_mode: z.enum(["total", "partiel", "minimum"]).optional(),
+        notes: z.string().optional(),
+      }),
+      execute: async (d) => {
+        const { error } = await supabase.from("debts").insert({ ...d, frequency: d.frequency ?? "mensuel" });
+        return error ? { error: error.message } : { ok: true };
+      },
+    }),
+
+    update_debt: tool({
+      description: "Met à jour un crédit, plan de paiement ou carte (trouvé par son nom), ou le clôture (active=false).",
+      inputSchema: z.object({
+        name: z.string().describe("Nom (ou partie du nom)"),
+        kind: z.enum(["plan_paiement", "credit_prive", "leasing", "hypotheque", "carte_credit", "pret_personnel", "autre"]).optional(),
+        lender: z.string().optional(),
+        original_amount: z.number().optional(),
+        balance: z.number().optional().describe("Solde restant dû"),
+        interest_rate: z.number().optional().describe("Taux annuel effectif en %"),
+        installment: z.number().optional().describe("Montant d'une échéance"),
+        frequency: z.enum(["mensuel", "trimestriel", "semestriel", "annuel", "unique"]).optional(),
+        next_due_date: z.string().optional().describe("AAAA-MM-JJ"),
+        end_date: z.string().optional(),
+        installments_total: z.number().int().optional(),
+        installments_paid: z.number().int().optional(),
+        credit_limit: z.number().optional(),
+        annual_fee: z.number().optional(),
+        payment_mode: z.enum(["total", "partiel", "minimum"]).optional(),
+        notes: z.string().optional(),
+        active: z.boolean().optional(),
+      }),
+      execute: async ({ name, ...fields }) => {
+        const { data } = await supabase.from("debts").select("id,name").eq("active", true).ilike("name", `%${name}%`).limit(2);
+        if (!data?.length) return { error: `« ${name} » introuvable` };
+        if (data.length > 1) return { error: `Plusieurs correspondances : ${data.map((d) => d.name).join(", ")}` };
+        const { error } = await supabase.from("debts").update(fields).eq("id", data[0].id);
+        return error ? { error: error.message } : { ok: true };
+      },
+    }),
+
+    add_benefit: tool({
+      description: "Ajoute un avantage : sociétariat (TCS…), compte ou carte à rabais, programme de fidélité, cashback, assurance incluse.",
+      inputSchema: z.object({
+        name: z.string(),
+        kind: z.enum(["membre", "compte_rabais", "fidelite", "cashback", "assurance_incluse", "autre"]),
+        provider: z.string().optional(),
+        perks: z.string().optional().describe("Ce que ça apporte"),
+        annual_cost: z.number().optional(),
+        renewal_date: z.string().optional(),
+        estimated_yearly_saving: z.number().optional(),
+        points_balance: z.number().optional(),
+        points_unit: z.string().optional(),
+        chf_per_point: z.number().optional(),
+        points_expiry: z.string().optional(),
+        member_number: z.string().optional(),
+        notes: z.string().optional(),
+      }),
+      execute: async (d) => {
+        const { error } = await supabase.from("benefits").insert(d);
+        return error ? { error: error.message } : { ok: true };
+      },
+    }),
+
+    update_benefit: tool({
+      description: "Met à jour un avantage (trouvé par son nom) : points, coût, renouvellement, ou le termine (active=false).",
+      inputSchema: z.object({
+        name: z.string(),
+        kind: z.enum(["membre", "compte_rabais", "fidelite", "cashback", "assurance_incluse", "autre"]).optional(),
+        provider: z.string().optional(),
+        perks: z.string().optional().describe("Ce que ça apporte"),
+        annual_cost: z.number().optional(),
+        renewal_date: z.string().optional(),
+        estimated_yearly_saving: z.number().optional(),
+        points_balance: z.number().optional(),
+        points_unit: z.string().optional(),
+        chf_per_point: z.number().optional(),
+        points_expiry: z.string().optional(),
+        member_number: z.string().optional(),
+        notes: z.string().optional(),
+        active: z.boolean().optional(),
+      }),
+      execute: async ({ name, ...fields }) => {
+        const { data } = await supabase.from("benefits").select("id,name").eq("active", true).ilike("name", `%${name}%`).limit(2);
+        if (!data?.length) return { error: `« ${name} » introuvable` };
+        if (data.length > 1) return { error: `Plusieurs correspondances : ${data.map((d) => d.name).join(", ")}` };
+        const { error } = await supabase.from("benefits").update(fields).eq("id", data[0].id);
+        return error ? { error: error.message } : { ok: true };
+      },
+    }),
+
     save_decision: tool({
       description:
         "Enregistre une décision ou une recommandation validée avec l'utilisateur (visible dans Bilans & alertes), avec une échéance de suivi optionnelle.",

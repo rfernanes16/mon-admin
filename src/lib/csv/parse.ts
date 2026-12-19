@@ -49,7 +49,7 @@ export function parseDate(raw: string | undefined | null): string | null {
   return null;
 }
 
-function hashOf(parts: (string | number | null)[]) {
+export function hashOf(parts: (string | number | null)[]) {
   // FNV-1a 32 bits, suffisant pour dédoublonner des lignes de relevé
   let h = 0x811c9dc5;
   const str = parts.join("|");

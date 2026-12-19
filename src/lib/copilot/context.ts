@@ -2,6 +2,7 @@ import type { Snapshot } from "../finance";
 import { FREQUENCY_PER_YEAR, fmtNum } from "../format";
 import { SWISS_KNOWLEDGE } from "./swiss";
 import { buildForecast, computeDecisions } from "../forecast";
+import { analyzeAccountCosts, debtTotals, debtViews, DEBT_KINDS, FEE_LABELS, type FeeKind } from "../credit";
 
 const f = (n: number) => fmtNum(n);
 
@@ -77,6 +78,34 @@ export function snapshotToContext(s: Snapshot, memory: string[]): string {
   } else {
     lines.push("- Aucun : DEMANDE-les (salaire net et jour de versement, 13e, bonus, remboursements, autres) avant toute projection de trésorerie.");
   }
+  const dv = debtViews(s);
+  if (dv.length) {
+    const dt = debtTotals(dv);
+    lines.push(`## Crédits, plans de paiement et cartes (total dû ${f(dt.balance)}, mensualités ${f(dt.monthly)}/mois, intérêts ≈ ${f(dt.annualInterest)}/an)`);
+    for (const v of dv)
+      lines.push(
+        `- ${v.name} (${DEBT_KINDS[v.kind]}${v.lender ? `, ${v.lender}` : ""}) : reste ${f(v.effectiveBalance)}, taux ${v.interest_rate ?? "?"} %, échéance ${v.installment ?? "?"} ${v.frequency ?? ""}${v.next_due_date ? `, prochaine ${v.next_due_date}` : ""}${v.installments_total ? `, ${v.installments_paid}/${v.installments_total} payées` : ""}${v.payoffDate ? `, fin ${v.payoffDate}` : ""}${v.credit_limit ? `, limite ${f(v.credit_limit)}` : ""}${v.annual_fee ? `, cotisation ${f(v.annual_fee)}` : ""}${v.payment_mode ? `, paie ${v.payment_mode}` : ""}${v.overCap ? " ⚠ TAUX AU-DESSUS DU PLAFOND LÉGAL" : ""}`,
+      );
+  } else {
+    lines.push("## Crédits et cartes : aucun enregistré (demande s'il y a des cartes de crédit, leasing, crédits ou factures payées en plusieurs fois).");
+  }
+  const costs = analyzeAccountCosts(s).filter((c) => c.isCard || c.feesTotal > 0);
+  if (costs.length) {
+    lines.push("## Frais bancaires et coût des cartes (12 mois)");
+    for (const c of costs)
+      lines.push(
+        `- ${c.name}${c.isCard ? " (carte)" : ""} : dépenses ${f(c.spend12m)}, frais ${(Object.entries(c.fees) as [FeeKind, number][]).filter(([, v]) => v > 0).map(([k, v]) => `${FEE_LABELS[k]} ${f(v)}`).join(", ") || "aucun détecté"}${c.estimatedExtra ? `, + ${f(c.estimatedExtra)} estimés (fiche)` : ""}${c.rewards ? `, avantages −${f(c.rewards)}` : ""} → coût net ${f(c.netCost)}${c.foreignCount ? `, ${c.foreignCount} paiements en devises` : ""}`,
+      );
+  }
+  if (s.benefits.length) {
+    lines.push("## Avantages, sociétariats et fidélité");
+    for (const b of s.benefits)
+      lines.push(
+        `- ${b.name} (${b.kind}${b.provider ? `, ${b.provider}` : ""}) : coût ${b.annual_cost ?? 0}/an, économie estimée ${b.estimated_yearly_saving ?? "?"}${b.perks ? `, apporte : ${b.perks}` : ""}${b.renewal_date ? `, renouvellement ${b.renewal_date}` : ""}${b.points_balance != null ? `, ${b.points_balance} ${b.points_unit ?? "points"}${b.chf_per_point ? ` ≈ ${f(b.points_balance * b.chf_per_point)}` : ""}${b.points_expiry ? ` expirent ${b.points_expiry}` : ""}` : ""}`,
+      );
+  } else {
+    lines.push("## Avantages : aucun enregistré (sociétariats, cartes à rabais, fidélité : à demander au bon moment).");
+  }
   const fc = buildForecast(s, 90);
   lines.push("## Trésorerie prévisionnelle (90 jours, liquidités)");
   lines.push(
@@ -113,6 +142,12 @@ export const COPILOT_INSTRUCTIONS = `Tu es le copilote financier et administrati
 - Tu dois connaître les revenus des prochains mois avec leur date effective. S'il en manque, demande-les (un à la fois) et enregistre chacun avec add_expected_income (salaire mensuel = récurrence mensuelle ; 13e, bonus, remboursement d'impôt = unique).
 - Avant une grosse dépense, un versement 3a ou un placement, vérifie le point bas de la trésorerie prévue et garde un coussin.
 - Si le point bas passe sous le coussin, propose quoi décaler, quoi transférer et quand.
+
+## Crédits, cartes et avantages
+- Tu pilotes aussi les dettes : enregistre crédits, leasing, plans de paiement et cartes avec add_debt / update_debt (taux, solde, échéances, limite, cotisation, mode de remboursement).
+- Pour une carte : calcule son coût réel (cotisation + intérêts + frais de change/retrait − cashback/points) et compare avec les alternatives suisses actuelles.
+- Vérifie la conformité des taux (LCC) et l'ordre de remboursement le plus rentable.
+- Avantages : enregistre-les avec add_benefit / update_benefit, chiffre leur bilan annuel et signale les doublons avec les assurances et cartes.
 
 ## Règles
 - Appuie-toi sur les données fournies et les outils ; n'invente jamais un chiffre. Si une donnée manque, demande-la.

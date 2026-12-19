@@ -1,9 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   AccountBalance,
+  Benefit,
   Category,
   Contract,
   Deadline,
+  Debt,
   DocumentRow,
   ExpectedIncome,
   Investment,
@@ -21,7 +23,7 @@ export type CategorySpend = {
 };
 export type Upcoming = {
   id: string;
-  source: "deadline" | "document" | "contract";
+  source: "deadline" | "document" | "contract" | "debt" | "benefit";
   title: string;
   due_date: string;
   amount: number | null;
@@ -39,6 +41,8 @@ export type Snapshot = {
   deadlines: Deadline[];
   investments: Investment[];
   expectedIncomes: ExpectedIncome[];
+  debts: Debt[];
+  benefits: Benefit[];
   totals: {
     liquid: number;
     invested: number;
@@ -64,7 +68,7 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
   const now = new Date();
   const from = isoDate(new Date(now.getFullYear(), now.getMonth() - 11, 1));
 
-  const [profile, accounts, categories, transactions, contracts, documents, deadlines, investments, expected] =
+  const [profile, accounts, categories, transactions, contracts, documents, deadlines, investments, expected, debtsRes, benefitsRes] =
     await Promise.all([
       supabase.from("profiles").select("*").eq("user_id", userId).maybeSingle(),
       supabase.from("account_balances").select("*").eq("user_id", userId).eq("archived", false).order("name"),
@@ -81,7 +85,26 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
       supabase.from("deadlines").select("*").eq("user_id", userId).eq("done", false).order("due_date"),
       supabase.from("investments").select("*").eq("user_id", userId).order("name"),
       supabase.from("expected_incomes").select("*").eq("user_id", userId).order("expected_date"),
+      supabase.from("debts").select("*").eq("user_id", userId).eq("active", true).order("name"),
+      supabase.from("benefits").select("*").eq("user_id", userId).eq("active", true).order("name"),
     ]);
+  const numOrNull = (v: unknown) => (v == null ? null : Number(v));
+  const debtRows = ((debtsRes.data ?? []) as Debt[]).map((d) => ({
+    ...d,
+    original_amount: numOrNull(d.original_amount),
+    balance: numOrNull(d.balance),
+    interest_rate: numOrNull(d.interest_rate),
+    installment: numOrNull(d.installment),
+    credit_limit: numOrNull(d.credit_limit),
+    annual_fee: numOrNull(d.annual_fee),
+  }));
+  const benefitRows = ((benefitsRes.data ?? []) as Benefit[]).map((b) => ({
+    ...b,
+    annual_cost: numOrNull(b.annual_cost),
+    estimated_yearly_saving: numOrNull(b.estimated_yearly_saving),
+    points_balance: numOrNull(b.points_balance),
+    chf_per_point: numOrNull(b.chf_per_point),
+  }));
 
   const cats = (categories.data ?? []) as Category[];
   const catById = new Map(cats.map((c) => [c.id, c]));
@@ -169,6 +192,19 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
       });
     }
   }
+  for (const d of debtRows) {
+    if (d.next_due_date && d.kind !== "carte_credit") {
+      upcoming.push({ id: d.id, source: "debt", title: `Échéance : ${d.name}`, due_date: d.next_due_date, amount: d.installment, days: daysUntil(d.next_due_date), href: "/credits" });
+    }
+  }
+  for (const b of benefitRows) {
+    if (b.renewal_date) {
+      upcoming.push({ id: b.id, source: "benefit", title: `Renouvellement : ${b.name}`, due_date: b.renewal_date, amount: b.annual_cost, days: daysUntil(b.renewal_date), href: "/administratif?tab=avantages" });
+    }
+    if (b.points_expiry && b.points_balance) {
+      upcoming.push({ id: b.id + "-pts", source: "benefit", title: `Points qui expirent : ${b.name}`, due_date: b.points_expiry, amount: null, days: daysUntil(b.points_expiry), href: "/administratif?tab=avantages" });
+    }
+  }
   const upcomingSorted = upcoming.filter((u) => u.days <= 60).sort((a, b) => a.days - b.days);
 
   // --- Coûts fixes mensuels (contrats actifs)
@@ -209,6 +245,8 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
     deadlines: (deadlines.data ?? []) as Deadline[],
     investments: invs,
     // table absente tant que la migration 0003 n'est pas passée → liste vide
+    debts: debtRows,
+    benefits: benefitRows,
     expectedIncomes: ((expected.data ?? []) as ExpectedIncome[]).map((e) => ({ ...e, amount: Number(e.amount) })),
     totals: {
       liquid,

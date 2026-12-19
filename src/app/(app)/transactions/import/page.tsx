@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Account } from "@/lib/types";
 import { PageHeader } from "@/components/ui";
 import { Importer } from "./importer";
+import { copilotConfigured } from "@/lib/copilot/model";
 
 export const metadata = { title: "Importer un relevé" };
 
@@ -19,7 +20,7 @@ export default async function ImportPage() {
           Crée d&apos;abord un compte dans les <Link href="/reglages" className="text-sage underline">réglages</Link>.
         </div>
       ) : (
-        <Importer accounts={accounts} />
+        <Importer accounts={accounts} pdfEnabled={copilotConfigured()} />
       )}
       <div className="mt-8 grid gap-4 text-sm text-ink-mute md:grid-cols-2">
         <div className="card card-pad">

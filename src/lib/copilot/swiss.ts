@@ -43,6 +43,20 @@ export const SWISS_KNOWLEDGE = `# Repères suisses (à confirmer chaque année p
 - Épargne : comparer taux d'intérêt, garantie des dépôts jusqu'à 100'000 CHF par banque.
 - Investir : ETF diversifiés à bas coûts (TER), droits de garde, courtage, droit de timbre ; horizon > 5 ans pour les actions.
 
+## Crédits, cartes de crédit et plans de paiement
+- Loi sur le crédit à la consommation (LCC) : taux maximal 10 % pour les crédits au comptant et 12 % pour les découverts et cartes de crédit depuis le 1.1.2026 (à revérifier chaque année sur admin.ch). Un taux au-dessus est illicite.
+- Droit de révocation de 14 jours après la signature d'un crédit à la consommation. Remboursement anticipé possible en tout temps, avec réduction des intérêts non courus (art. 17 LCC).
+- Carte de crédit : payer le TOTAL à chaque relevé (LSV/eBill) évite tout intérêt. Le paiement partiel coûte en général 10 à 12 % par an, dès la date d'achat.
+- Frais typiques des cartes suisses : cotisation annuelle (0 à 200 CHF et plus), frais de traitement sur transactions en devises ou en CHF à l'étranger (souvent 1,5 à 2,5 %), retraits d'espèces (souvent 3 à 4 % + frais fixes). Les cartes sans frais (Migros Cumulus Visa, Certo! etc.) et les néobanques réduisent ces coûts : vérifie les offres actuelles.
+- Plan de paiement d'une facture (impôts, hôpital, dentiste) : en général sans intérêt mais à demander par écrit ; impôts : intérêts moratoires possibles, l'acompte tôt donne parfois un intérêt rémunératoire (selon le canton).
+- Leasing : coût total = mensualités + acompte + valeur résiduelle + assurance casco complète obligatoire ; résiliation anticipée coûteuse.
+- Ordre de priorité : rembourser d'abord les dettes au taux le plus élevé, garder un coussin, puis épargner/investir.
+
+## Avantages, sociétariats et fidélité
+- Comparer coût annuel et usage réel : TCS (dépannage, Livret ETI), Touring, ACS, patronage Rega, sociétariat Migros/Coop, cartes à rabais (Raiffeisen MemberPlus, etc.), programmes Cumulus, Supercard, Miles & More.
+- Chercher les doublons : dépannage déjà inclus dans l'assurance auto, assurance voyage/annulation déjà incluse dans une carte de crédit ou une complémentaire, assistance déjà couverte.
+- Points de fidélité : noter leur valeur en CHF et leur date d'expiration, les utiliser avant.
+
 ## Télécom et abonnements
 - Abonnements mobiles et internet très concurrentiels : comparer (sous-marques Wingo, Yallo, M-Budget, Galaxus Mobile…).
 - Serafe (redevance radio-TV) : un montant par ménage, obligatoire, facture annuelle.
@@ -112,6 +126,20 @@ export const PLAYBOOKS = [
     hint: "Revenus prévus, point bas, quoi décaler ou placer.",
     prompt:
       "Fais le point sur ma trésorerie des 3 prochains mois. Commence par vérifier mes revenus prévus avec leur date effective et demande-moi ceux qui manquent. Ensuite montre-moi le point bas, les grosses sorties, et dis-moi quoi décaler, transférer ou placer.",
+  },
+  {
+    id: "credits",
+    title: "Mes crédits et cartes",
+    hint: "Coût réel, intérêts, quoi rembourser en premier.",
+    prompt:
+      "Fais le point sur mes crédits, plans de paiement et cartes de crédit : combien ils me coûtent vraiment (intérêts, cotisations, frais de change), ce qui est conforme au droit suisse, ce que je dois rembourser en premier et comment réduire ces coûts. Demande-moi ce qui manque et complète les fiches.",
+  },
+  {
+    id: "avantages",
+    title: "Mes avantages et fidélité",
+    hint: "Sociétariats, rabais, points : ce qui rapporte.",
+    prompt:
+      "Passons en revue mes avantages : sociétariats (TCS…), comptes ou cartes à rabais, programmes de fidélité et points. Demande-moi ceux que j'ai, enregistre-les, puis dis-moi lesquels rapportent, lesquels font doublon et ce que je devrais ajouter ou résilier.",
   },
   {
     id: "budget",

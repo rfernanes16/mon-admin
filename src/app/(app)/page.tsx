@@ -271,9 +271,14 @@ export default async function Dashboard() {
           <div className="card card-pad rise flex h-full flex-col">
             <div className="mb-3 flex items-center justify-between">
               <p className="eyebrow">Comptes</p>
-              <Link href="/reglages" className="text-xs text-ink-mute hover:text-ink">
-                Gérer
-              </Link>
+              <span className="flex gap-3">
+                <Link href="/credits" className="text-xs text-ink-mute hover:text-ink">
+                  Crédits & cartes
+                </Link>
+                <Link href="/reglages" className="text-xs text-ink-mute hover:text-ink">
+                  Gérer
+                </Link>
+              </span>
             </div>
             <ul className="divide-y divide-line/70">
               {s.accounts.map((a) => (

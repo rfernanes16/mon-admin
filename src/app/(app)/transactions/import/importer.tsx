@@ -2,13 +2,14 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, FileSpreadsheet, UploadCloud } from "lucide-react";
+import { CheckCircle2, CreditCard, FileSpreadsheet, Loader2, UploadCloud } from "lucide-react";
 import { parseStatement, type ParseResult } from "@/lib/csv/parse";
 import type { Account } from "@/lib/types";
 import { dateFr } from "@/lib/format";
 import { cleanLabel } from "@/lib/clean";
 import { Amount } from "@/components/ui";
-import { importTransactions } from "../../actions";
+import { applyCardSummary, importTransactions, readPdfStatement } from "../../actions";
+import type { CardSummary } from "@/lib/copilot/statement-pdf";
 
 async function readText(file: File) {
   const buf = await file.arrayBuffer();
@@ -20,7 +21,7 @@ async function readText(file: File) {
   }
 }
 
-export function Importer({ accounts }: { accounts: Account[] }) {
+export function Importer({ accounts, pdfEnabled }: { accounts: Account[]; pdfEnabled: boolean }) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<ParseResult | null>(null);
@@ -28,10 +29,35 @@ export function Importer({ accounts }: { accounts: Account[] }) {
   const [drag, setDrag] = useState(false);
   const [pending, start] = useTransition();
   const [outcome, setOutcome] = useState<{ inserted: number; duplicates?: number; error?: string } | null>(null);
+  const [summary, setSummary] = useState<{ kind: string; data: CardSummary } | null>(null);
+  const [reading, setReading] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
 
   async function handle(f: File) {
     setFile(f);
     setOutcome(null);
+    setSummary(null);
+    setReadError(null);
+    if (f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")) {
+      setResult(null);
+      setReading(true);
+      const fd = new FormData();
+      fd.set("file", f);
+      const res = await readPdfStatement(fd);
+      setReading(false);
+      if ("error" in res) {
+        setReadError(res.error ?? "Erreur");
+        return;
+      }
+      setSummary({ kind: res.kind, data: res.summary });
+      setResult({ bank: "Inconnu", rows: res.rows, skipped: 0, warnings: res.rows.length ? [] : ["Aucune opération trouvée dans ce PDF."] });
+      const issuer = (res.summary.issuer ?? "").toLowerCase();
+      const guess =
+        accounts.find((a) => a.kind === "carte" && issuer && (a.institution.toLowerCase().includes(issuer) || issuer.includes(a.institution.toLowerCase()))) ??
+        (res.kind === "carte_credit" ? accounts.find((a) => a.kind === "carte") : undefined);
+      if (guess) setAccountId(guess.id);
+      return;
+    }
     const r = parseStatement(await readText(f));
     setResult(r);
     const guess = accounts.find((a) => a.institution.toLowerCase() === r.bank.toLowerCase());
@@ -64,10 +90,43 @@ export function Importer({ accounts }: { accounts: Account[] }) {
         }`}
       >
         {file ? <FileSpreadsheet className="size-8 text-sage" /> : <UploadCloud className="size-8 text-ink-mute" />}
-        <p className="text-ink-soft">{file ? file.name : "Dépose ton relevé CSV ici, ou clique pour le choisir"}</p>
-        <p className="text-xs text-ink-mute">UBS, Revolut, ou tout CSV avec date / description / montant</p>
-        <input type="file" accept=".csv,text/csv,.txt" className="sr-only" onChange={(e) => e.target.files?.[0] && handle(e.target.files[0])} />
+        <p className="text-ink-soft">{file ? file.name : "Dépose ton relevé ici (CSV ou PDF), ou clique pour le choisir"}</p>
+        <p className="text-xs text-ink-mute">
+          CSV : UBS, Revolut ou tout fichier date / description / montant.{" "}
+          {pdfEnabled ? "PDF : relevés de carte de crédit (UBS, Viseca, Cembra, Swisscard…) lus par le copilote." : "PDF : disponible dès que la clé Claude est configurée."}
+        </p>
+        <input type="file" accept=".csv,text/csv,.txt,.pdf,application/pdf" className="sr-only" onChange={(e) => e.target.files?.[0] && handle(e.target.files[0])} />
       </label>
+
+      {reading && (
+        <div className="card card-pad flex items-center gap-3 text-sm text-ink-soft">
+          <Loader2 className="size-5 animate-spin text-sage" /> Le copilote lit ton relevé PDF… (10 à 40 secondes)
+        </div>
+      )}
+      {readError && <div className="rounded-xl border border-coral/40 p-4 text-sm text-coral">{readError}</div>}
+      {summary?.kind === "carte_credit" && (
+        <div className="card card-pad rise">
+          <div className="mb-3 flex items-center gap-2">
+            <CreditCard className="size-4 text-violet" />
+            <p className="eyebrow">Résumé de la carte{summary.data.card_name ? ` · ${summary.data.card_name}` : ""}</p>
+          </div>
+          <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-5">
+            {[
+              ["Solde dû", summary.data.balance_due],
+              ["Minimum", summary.data.minimum_due],
+              ["Limite", summary.data.credit_limit],
+              ["Taux annuel", summary.data.interest_rate],
+              ["Cotisation", summary.data.annual_fee],
+            ].map(([label, v]) => (
+              <div key={label as string}>
+                <dt className="text-xs text-ink-mute">{label}</dt>
+                <dd className="num">{v == null ? "—" : label === "Taux annuel" ? `${v} %` : <Amount value={v as number} />}</dd>
+              </div>
+            ))}
+          </dl>
+          {summary.data.due_date && <p className="mt-2 text-xs text-ink-mute">À payer avant le {dateFr(summary.data.due_date)}. Ces infos mettront à jour la fiche de la carte à l&apos;import.</p>}
+        </div>
+      )}
 
       {result && (
         <div className="card card-pad rise space-y-5">
@@ -75,7 +134,7 @@ export function Importer({ accounts }: { accounts: Account[] }) {
             <div>
               <p className="eyebrow">Relevé détecté</p>
               <p className="display text-3xl">
-                {result.bank === "Inconnu" ? "Format générique" : result.bank} · {result.rows.length} opérations
+                {summary ? "Relevé PDF" : result.bank === "Inconnu" ? "Format générique" : result.bank} · {result.rows.length} opérations
               </p>
               {stats && (
                 <p className="mt-1 text-sm text-ink-mute">
@@ -111,6 +170,7 @@ export function Importer({ accounts }: { accounts: Account[] }) {
                       result.rows.map(({ date, description, amount, currency, hash }) => ({ date, description, amount, currency, hash })),
                     );
                     setOutcome(res);
+                    if (summary?.kind === "carte_credit" && !("error" in res && res.error)) await applyCardSummary(accountId, summary.data);
                     router.refresh();
                   })
                 }

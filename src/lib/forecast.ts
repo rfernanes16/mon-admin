@@ -1,7 +1,8 @@
 import type { Snapshot } from "./finance";
 import { merchantKey, cleanLabel } from "./clean";
-import { FREQUENCY_PER_YEAR, isoDate } from "./format";
+import { FREQUENCY_PER_YEAR, fmtNum, isoDate } from "./format";
 import type { ExpectedIncome } from "./types";
+import { analyzeAccountCosts, debtViews, SWISS_MAX_RATE } from "./credit";
 
 const STEP_MONTHS: Record<ExpectedIncome["recurrence"], number> = { unique: 0, mensuel: 1, trimestriel: 3, annuel: 12 };
 
@@ -21,7 +22,7 @@ export function incomeOccurrences(e: ExpectedIncome, from: Date, to: Date): stri
   return out;
 }
 
-export type Flow = { date: string; label: string; amount: number; source: "recurrent" | "contrat" | "echeance" | "facture" | "revenu"; uncertain?: boolean };
+export type Flow = { date: string; label: string; amount: number; source: "recurrent" | "contrat" | "echeance" | "facture" | "revenu" | "credit"; uncertain?: boolean };
 export type Forecast = {
   horizonDays: number;
   start: number;
@@ -112,6 +113,22 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
       const d = new Date(a.getFullYear(), a.getMonth() + k * stepMonths, a.getDate());
       if (d <= today || d > end) continue;
       flows.push({ date: isoDate(d), label: c.name, amount: -Number(c.amount), source: "contrat" });
+    }
+  }
+
+  // Échéances de crédits et plans de paiement (hors cartes, déjà dans les liquidités)
+  for (const dbt of s.debts) {
+    if (dbt.kind === "carte_credit" || !dbt.installment || !dbt.next_due_date) continue;
+    const names = [dbt.lender, dbt.name].filter(Boolean).map((x) => merchantKey(x!));
+    if (names.some((n) => n && recurringKeys.some((k) => k.includes(n.split(" ")[0]) || n.includes(k.split(" ")[0])))) continue;
+    const step = dbt.frequency && dbt.frequency !== "unique" ? 12 / (FREQUENCY_PER_YEAR[dbt.frequency] ?? 12) : 0;
+    let left = dbt.installments_total ? Math.max(0, dbt.installments_total - dbt.installments_paid) : 999;
+    const a = new Date(dbt.next_due_date + "T00:00:00");
+    for (let k = 0; left > 0 && k < 60; k++, left--) {
+      const d = new Date(a.getFullYear(), a.getMonth() + k * step, a.getDate());
+      if (d > end) break;
+      if (d > today || (k === 0 && d <= today)) flows.push({ date: d <= today ? isoDate(new Date(today.getTime() + 86_400_000)) : isoDate(d), label: dbt.name, amount: -dbt.installment, source: "credit" });
+      if (!step) break;
     }
   }
 
@@ -261,6 +278,74 @@ export function computeDecisions(s: Snapshot, f: Forecast): Decision[] {
     }
   }
 
+  // Crédits, cartes, avantages
+  const views = debtViews(s);
+  for (const v of views) {
+    if (v.overCap) {
+      out.push({
+        key: `taux-${v.id}`,
+        priority: 1,
+        title: `${v.name} : taux de ${v.interest_rate} % au-dessus du plafond légal`,
+        why: `Le maximum autorisé est ${v.kind === "carte_credit" ? SWISS_MAX_RATE.overdraft : SWISS_MAX_RATE.cash} % (à confirmer). Vérifie le contrat et conteste.`,
+        ask: `Mon ${v.name} a un taux de ${v.interest_rate} %. Est-ce légal en Suisse cette année ? Que dois-je faire et peux-tu préparer un courrier ?`,
+      });
+    }
+  }
+  const costly = views
+    .filter((v) => v.kind !== "carte_credit" && v.kind !== "hypotheque" && (v.interest_rate ?? 0) >= 4 && v.effectiveBalance > 0)
+    .sort((a, b) => (b.interest_rate ?? 0) - (a.interest_rate ?? 0))[0];
+  if (costly && s.totals.liquid > target + Math.min(costly.effectiveBalance, 2000)) {
+    out.push({
+      key: `rembourser-${costly.id}`,
+      priority: 1,
+      title: `Rembourser « ${costly.name} » par anticipation ?`,
+      why: `${costly.interest_rate} % d'intérêt sur ${fmt(costly.effectiveBalance)}, alors que tu as des liquidités au-delà de ton coussin.`,
+      ask: `J'ai un crédit « ${costly.name} » à ${costly.interest_rate} % avec ${fmt(costly.effectiveBalance)} restants. Dois-je le rembourser par anticipation avec mes liquidités ? Calcule l'économie et les conditions (LCC).`,
+    });
+  }
+  for (const c of analyzeAccountCosts(s)) {
+    if (c.isCard && c.fees.interet > 0) {
+      out.push({
+        key: `interets-carte-${c.accountId}`,
+        priority: 1,
+        title: `${fmt(c.fees.interet)} d'intérêts payés sur ${c.name}`,
+        why: "Payer le solde total chaque mois évite ces intérêts (jusqu'à 12 %).",
+        ask: `J'ai payé ${fmt(c.fees.interet)} d'intérêts sur ma carte ${c.name} cette année. Aide-moi à arrêter : plan pour solder la carte, paiement par LSV du montant total, et alternatives moins chères.`,
+      });
+    } else if (c.isCard && c.netCost > 50) {
+      out.push({
+        key: `cout-carte-${c.accountId}`,
+        priority: 3,
+        title: `${c.name} te coûte ${fmt(c.netCost)} par an`,
+        why: "Cotisation, frais de change, retraits. Une carte gratuite ou multi-devises ferait peut-être mieux.",
+        ask: `Ma carte ${c.name} me coûte environ ${fmt(c.netCost)} par an (frais : ${Object.entries(c.fees).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${fmt(v)}`).join(", ") || "cotisation estimée"}). Compare avec les meilleures cartes suisses pour mon usage et dis-moi si je dois en changer.`,
+      });
+    }
+  }
+  for (const b of s.benefits) {
+    const days = b.renewal_date ? Math.round((new Date(b.renewal_date + "T00:00:00").getTime() - now.getTime()) / 86_400_000) : null;
+    if (days != null && days >= 0 && days <= 45 && (b.annual_cost ?? 0) > 0) {
+      const saving = b.estimated_yearly_saving ?? 0;
+      out.push({
+        key: `avantage-${b.id}`,
+        priority: saving < (b.annual_cost ?? 0) ? 1 : 2,
+        title: `Renouveler « ${b.name} » (${fmt(b.annual_cost ?? 0)}) ?`,
+        why: saving ? `Économie estimée ${fmt(saving)} par an, renouvellement dans ${days} jours.` : `Renouvellement dans ${days} jours. Est-ce que tu l'utilises vraiment ?`,
+        ask: `Mon abonnement/sociétariat « ${b.name} »${b.provider ? ` (${b.provider})` : ""} coûte ${fmt(b.annual_cost ?? 0)} par an et se renouvelle dans ${days} jours. Avantages : ${b.perks ?? "à préciser"}. Aide-moi à décider si je le garde, en comparant avec mon usage et ce que j'ai déjà (doublons avec mes assurances ou cartes).`,
+      });
+    }
+    const pd = b.points_expiry ? Math.round((new Date(b.points_expiry + "T00:00:00").getTime() - now.getTime()) / 86_400_000) : null;
+    if (pd != null && pd >= 0 && pd <= 60 && (b.points_balance ?? 0) > 0) {
+      out.push({
+        key: `points-${b.id}`,
+        priority: 2,
+        title: `${fmtNum(b.points_balance ?? 0)} ${b.points_unit ?? "points"} ${b.name} expirent dans ${pd} jours`,
+        why: b.chf_per_point ? `Environ ${fmt((b.points_balance ?? 0) * b.chf_per_point)} de valeur à utiliser.` : "Utilise-les avant qu'ils ne soient perdus.",
+        ask: `J'ai ${b.points_balance} ${b.points_unit ?? "points"} ${b.name} qui expirent le ${b.points_expiry}. Comment les utiliser au mieux ?`,
+      });
+    }
+  }
+
   const in60 = new Date(now.getTime() + 60 * 86_400_000);
   const nextIncome = s.expectedIncomes.flatMap((e) => incomeOccurrences(e, new Date(now.getTime() - 86_400_000), in60));
   if (!s.expectedIncomes.length || !nextIncome.length) {
@@ -292,5 +377,5 @@ export function computeDecisions(s: Snapshot, f: Forecast): Decision[] {
       ask: "Pose-moi les questions dont tu as besoin pour compléter mon profil (canton, revenu, situation, prévoyance).",
     });
   }
-  return out.sort((a, b) => a.priority - b.priority).slice(0, 6);
+  return out.sort((a, b) => a.priority - b.priority).slice(0, 8);
 }

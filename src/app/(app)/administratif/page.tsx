@@ -1,8 +1,9 @@
 import Link from "next/link";
 import clsx from "clsx";
-import { CalendarPlus, FilePlus2, Link2, Paperclip, ShieldPlus, Sparkles } from "lucide-react";
+import { CalendarPlus, FilePlus2, Link2, Paperclip, ShieldPlus, Sparkles, Gift } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import type { Category, Contract, Deadline, DocumentRow } from "@/lib/types";
+import type { Account, Benefit, Category, Contract, Deadline, DocumentRow } from "@/lib/types";
+import { BenefitForm, BenefitsTab } from "./avantages";
 import { FREQUENCY_PER_YEAR, dateFr, daysUntil, fmtNum } from "@/lib/format";
 import { Amount, Empty, PageHeader } from "@/components/ui";
 import { Field, FormModal } from "@/components/modal";
@@ -10,6 +11,7 @@ import { OpenFile } from "./open-file";
 import {
   deleteContract,
   deleteDocument,
+  saveBenefit,
   saveContract,
   saveDeadline,
   saveDocument,
@@ -23,6 +25,7 @@ const TABS = [
   { id: "echeances", label: "Échéances" },
   { id: "documents", label: "Factures & documents" },
   { id: "contrats", label: "Contrats & assurances" },
+  { id: "avantages", label: "Avantages & fidélité" },
 ] as const;
 
 const DOC_KINDS: Record<DocumentRow["kind"], string> = {
@@ -52,12 +55,16 @@ const STATUS: Record<DocumentRow["status"], { label: string; cls: string }> = {
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab = "echeances" } = await searchParams;
   const supabase = await createClient();
-  const [{ data: d1 }, { data: d2 }, { data: d3 }, { data: d4 }] = await Promise.all([
+  const [{ data: d1 }, { data: d2 }, { data: d3 }, { data: d4 }, { data: d5 }, { data: d6 }] = await Promise.all([
     supabase.from("deadlines").select("*").order("done").order("due_date"),
     supabase.from("documents").select("*").order("created_at", { ascending: false }),
     supabase.from("contracts").select("*").eq("active", true).order("kind").order("name"),
     supabase.from("categories").select("*").eq("kind", "depense").order("name"),
+    supabase.from("benefits").select("*").eq("active", true).order("kind").order("name"),
+    supabase.from("accounts").select("*").eq("archived", false).order("name"),
   ]);
+  const benefits = (d5 ?? []) as Benefit[];
+  const accounts = (d6 ?? []) as Account[];
   const deadlines = (d1 ?? []) as Deadline[];
   const documents = (d2 ?? []) as DocumentRow[];
   const contracts = (d3 ?? []) as Contract[];
@@ -222,6 +229,17 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           </div>
         </FormModal>
         <FormModal
+          title="Nouvel avantage"
+          action={saveBenefit}
+          trigger={
+            <>
+              <Gift className="size-4" /> Avantage
+            </>
+          }
+        >
+          <BenefitForm accounts={accounts} />
+        </FormModal>
+        <FormModal
           title="Nouveau contrat"
           action={saveContract}
           trigger={
@@ -272,12 +290,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </div>
       </section>
 
-      <nav className="mb-5 flex gap-1 rounded-xl border border-line bg-panel/60 p-1 text-sm">
+      <nav className="mb-5 flex gap-1 overflow-x-auto rounded-xl border border-line bg-panel/60 p-1 text-sm">
         {TABS.map((t) => (
           <Link
             key={t.id}
             href={`/administratif?tab=${t.id}`}
-            className={clsx("flex-1 rounded-lg px-3 py-2 text-center transition", tab === t.id ? "bg-panel-2 text-ink" : "text-ink-mute hover:text-ink-soft")}
+            className={clsx("flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-center transition", tab === t.id ? "bg-panel-2 text-ink" : "text-ink-mute hover:text-ink-soft")}
           >
             {t.label}
           </Link>
@@ -377,6 +395,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             Ajoute tes factures, avis d&apos;impôts, polices d&apos;assurance… avec le PDF. Ils seront rangés et reliés à leurs contrats.
           </Empty>
         ))}
+
+      {tab === "avantages" && <BenefitsTab benefits={benefits} accounts={accounts} />}
 
       {tab === "contrats" &&
         (contracts.length ? (

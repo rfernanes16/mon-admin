@@ -2,10 +2,15 @@ import type { Category } from "./types";
 import { ruleMatches } from "./clean";
 export { merchantKey } from "./clean";
 
+/** Frais bancaires, de carte et intérêts débiteurs (pas les intérêts reçus). */
+export const FEE_PATTERN =
+  /int[ée]r[êe]ts? d[ée]biteurs?|int[ée]r[êe]ts? (de |sur )?(retard|carte|cr[ée]dit)|sollzins|zinsbelastung|interest charge|finance charge|frais de tenue|prix forfait|forfait de compte|kontof[üu]hrung|cotisation annuelle|jahresgeb[üu]hr|annual fee|frais annuels?|frais de change|frais (de )?traitement|bearbeitungsgeb[üu]hr|auslandeinsatz|fremdw[äa]hrungsgeb|frais (sur )?(op[ée]ration|transaction)s? (en )?[ée]trang|fx fee|foreign (transaction )?fee|frais (de )?carte|kartengeb[üu]hr|frais de rappel|mahngeb[üu]hr|frais de retrait|bezugsgeb[üu]hr|atm fee|frais bancaires|bank (fee|charge)|geb[üu]hr|commission/i;
+
 export type Rule = { pattern: string; category_id: string };
 
 /** Mots-clés suisses courants → nom de catégorie par défaut */
 const DEFAULT_KEYWORDS: [RegExp, string][] = [
+  [FEE_PATTERN, "Frais bancaires & intérêts"],
   [/salaire|lohn|salary|payroll/i, "Salaire"],
   [/uber ?eats|smood|just ?eat|eat\.ch|take ?away|kebab|mcdonald|burger king|kfc|domino|dominos|five guys|subway|too good to go|wolt|döner|doner/i, "Take-away & livraison"],
   [/migros(?! ?(bank|do it|electronics))|coop|denner|aldi|lidl|manor food|spar|volg|farmy|landi|globus délicatesse|boulangerie|bäckerei|primeur|boucherie/i, "Courses maison"],

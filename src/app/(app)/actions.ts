@@ -479,3 +479,151 @@ export async function deleteExpectedIncome(formData: FormData) {
   await supabase.from("expected_incomes").delete().eq("id", str(formData, "id")!);
   done("/copilote");
 }
+
+// ---------------------------------------------------------------------------
+// Crédits, plans de paiement, cartes
+// ---------------------------------------------------------------------------
+export async function saveDebt(formData: FormData) {
+  const { supabase } = await requireUser();
+  const id = str(formData, "id");
+  const int = (k: string) => {
+    const n = num(formData, k);
+    return n == null ? null : Math.round(n);
+  };
+  const row = {
+    name: str(formData, "name") ?? "Crédit",
+    kind: str(formData, "kind") ?? "plan_paiement",
+    lender: str(formData, "lender"),
+    account_id: str(formData, "account_id"),
+    document_id: str(formData, "document_id"),
+    original_amount: num(formData, "original_amount"),
+    balance: num(formData, "balance"),
+    interest_rate: num(formData, "interest_rate"),
+    installment: num(formData, "installment"),
+    frequency: str(formData, "frequency") ?? "mensuel",
+    next_due_date: str(formData, "next_due_date"),
+    end_date: str(formData, "end_date"),
+    installments_total: int("installments_total"),
+    installments_paid: int("installments_paid") ?? 0,
+    credit_limit: num(formData, "credit_limit"),
+    annual_fee: num(formData, "annual_fee"),
+    payment_mode: str(formData, "payment_mode"),
+    notes: str(formData, "notes"),
+  };
+  const { error } = id ? await supabase.from("debts").update(row).eq("id", id) : await supabase.from("debts").insert(row);
+  if (error) throw new Error(error.message);
+  done("/credits");
+}
+
+export async function closeDebt(formData: FormData) {
+  const { supabase } = await requireUser();
+  await supabase.from("debts").update({ active: false }).eq("id", str(formData, "id")!);
+  done("/credits");
+}
+
+/** Marque l'échéance comme payée : compteur +1, solde diminué, prochaine date avancée. */
+export async function payInstallment(formData: FormData) {
+  const { supabase } = await requireUser();
+  const { data: d } = await supabase.from("debts").select("*").eq("id", str(formData, "id")!).single();
+  if (!d) throw new Error("Crédit introuvable");
+  const perYear: Record<string, number> = { mensuel: 12, trimestriel: 4, semestriel: 2, annuel: 1 };
+  const step = d.frequency && perYear[d.frequency] ? 12 / perYear[d.frequency] : 0;
+  let next: string | null = null;
+  if (d.next_due_date && step) {
+    const a = new Date(d.next_due_date + "T00:00:00");
+    const t = new Date(a.getFullYear(), a.getMonth() + step, 1);
+    const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+    const n = new Date(t.getFullYear(), t.getMonth(), Math.min(a.getDate(), last));
+    next = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+  }
+  const paid = (d.installments_paid ?? 0) + 1;
+  const interest = d.balance && d.interest_rate && step ? (Number(d.balance) * Number(d.interest_rate)) / 100 / (12 / step) : 0;
+  const balance = d.balance != null && d.installment ? Math.max(0, Number(d.balance) - (Number(d.installment) - interest)) : d.balance;
+  const finished = (d.installments_total && paid >= d.installments_total) || (balance != null && balance <= 0.5) || !step;
+  const { error } = await supabase
+    .from("debts")
+    .update({ installments_paid: paid, balance: balance == null ? null : Math.round(balance * 100) / 100, next_due_date: finished ? null : next, active: !finished })
+    .eq("id", d.id);
+  if (error) throw new Error(error.message);
+  done("/credits");
+}
+
+// ---------------------------------------------------------------------------
+// Avantages et fidélité
+// ---------------------------------------------------------------------------
+export async function saveBenefit(formData: FormData) {
+  const { supabase } = await requireUser();
+  const id = str(formData, "id");
+  const row = {
+    name: str(formData, "name") ?? "Avantage",
+    kind: str(formData, "kind") ?? "membre",
+    provider: str(formData, "provider"),
+    perks: str(formData, "perks"),
+    annual_cost: num(formData, "annual_cost"),
+    renewal_date: str(formData, "renewal_date"),
+    estimated_yearly_saving: num(formData, "estimated_yearly_saving"),
+    points_balance: num(formData, "points_balance"),
+    points_unit: str(formData, "points_unit"),
+    chf_per_point: num(formData, "chf_per_point"),
+    points_expiry: str(formData, "points_expiry"),
+    linked_account_id: str(formData, "linked_account_id"),
+    member_number: str(formData, "member_number"),
+    notes: str(formData, "notes"),
+  };
+  const { error } = id ? await supabase.from("benefits").update(row).eq("id", id) : await supabase.from("benefits").insert(row);
+  if (error) throw new Error(error.message);
+  done("/administratif");
+}
+
+export async function closeBenefit(formData: FormData) {
+  const { supabase } = await requireUser();
+  await supabase.from("benefits").update({ active: false }).eq("id", str(formData, "id")!);
+  done("/administratif");
+}
+
+// ---------------------------------------------------------------------------
+// Relevés PDF (lus par l'IA)
+// ---------------------------------------------------------------------------
+export async function readPdfStatement(formData: FormData) {
+  await requireUser();
+  const { copilotConfigured } = await import("@/lib/copilot/model");
+  if (!copilotConfigured()) return { error: "La lecture des PDF passe par le copilote : ajoute ta clé Claude dans Vercel." };
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Fichier manquant" };
+  if (file.size > 8 * 1024 * 1024) return { error: "PDF trop lourd (8 Mo max)" };
+  try {
+    const { extractStatementPdf } = await import("@/lib/copilot/statement-pdf");
+    return await extractStatementPdf(new Uint8Array(await file.arrayBuffer()), file.name);
+  } catch (e) {
+    return { error: e instanceof Error ? `Lecture impossible : ${e.message}` : "Lecture impossible" };
+  }
+}
+
+/** Met à jour (ou crée) la fiche de la carte liée au compte avec le résumé du relevé. */
+export async function applyCardSummary(
+  accountId: string,
+  s: { issuer: string | null; card_name: string | null; balance_due: number | null; due_date: string | null; credit_limit: number | null; interest_rate: number | null; annual_fee: number | null; minimum_due: number | null },
+) {
+  const { supabase } = await requireUser();
+  const { data: existing } = await supabase.from("debts").select("id").eq("account_id", accountId).eq("active", true).maybeSingle();
+  const patch: Record<string, unknown> = {};
+  if (s.balance_due != null) patch.balance = s.balance_due;
+  if (s.credit_limit != null) patch.credit_limit = s.credit_limit;
+  if (s.interest_rate != null) patch.interest_rate = s.interest_rate;
+  if (s.annual_fee != null) patch.annual_fee = s.annual_fee;
+  if (s.due_date) patch.next_due_date = s.due_date;
+  if (existing) {
+    if (Object.keys(patch).length) await supabase.from("debts").update(patch).eq("id", existing.id);
+  } else {
+    const { data: acc } = await supabase.from("accounts").select("name,institution").eq("id", accountId).single();
+    await supabase.from("debts").insert({
+      name: s.card_name ?? acc?.name ?? "Carte de crédit",
+      kind: "carte_credit",
+      lender: s.issuer ?? acc?.institution ?? null,
+      account_id: accountId,
+      frequency: "mensuel",
+      ...patch,
+    });
+  }
+  done("/credits");
+}

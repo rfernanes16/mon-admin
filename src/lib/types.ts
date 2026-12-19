@@ -141,3 +141,45 @@ export type Profile = {
   housing: "locataire" | "proprietaire" | "autre" | null;
   lamal_franchise: number | null;
 };
+
+export type Debt = {
+  id: string;
+  name: string;
+  kind: "plan_paiement" | "credit_prive" | "leasing" | "hypotheque" | "carte_credit" | "pret_personnel" | "autre";
+  lender: string | null;
+  account_id: string | null;
+  document_id: string | null;
+  original_amount: number | null;
+  balance: number | null;
+  interest_rate: number | null;
+  installment: number | null;
+  frequency: "mensuel" | "trimestriel" | "semestriel" | "annuel" | "unique" | null;
+  next_due_date: string | null;
+  end_date: string | null;
+  installments_total: number | null;
+  installments_paid: number;
+  credit_limit: number | null;
+  annual_fee: number | null;
+  payment_mode: "total" | "partiel" | "minimum" | null;
+  active: boolean;
+  notes: string | null;
+};
+
+export type Benefit = {
+  id: string;
+  name: string;
+  kind: "membre" | "compte_rabais" | "fidelite" | "cashback" | "assurance_incluse" | "autre";
+  provider: string | null;
+  perks: string | null;
+  annual_cost: number | null;
+  renewal_date: string | null;
+  estimated_yearly_saving: number | null;
+  points_balance: number | null;
+  points_unit: string | null;
+  chf_per_point: number | null;
+  points_expiry: string | null;
+  linked_account_id: string | null;
+  member_number: string | null;
+  active: boolean;
+  notes: string | null;
+};

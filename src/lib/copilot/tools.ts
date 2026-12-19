@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ruleMatches } from "../clean";
 
 /** Outils que le copilote peut utiliser pendant la conversation (avec les droits de l'utilisateur). */
 export function copilotTools(supabase: SupabaseClient) {
@@ -105,12 +106,10 @@ export function copilotTools(supabase: SupabaseClient) {
           .from("category_rules")
           .upsert({ pattern: pattern.toLowerCase(), category_id: c.id }, { onConflict: "user_id,pattern" });
         if (error) return { error: error.message };
-        const { count } = await supabase
-          .from("transactions")
-          .update({ category_id: c.id }, { count: "exact" })
-          .is("category_id", null)
-          .ilike("description", `%${pattern}%`);
-        return { ok: true, updated: count ?? 0 };
+        const { data: txs } = await supabase.from("transactions").select("id,description").is("category_id", null).limit(5000);
+        const ids = (txs ?? []).filter((t) => ruleMatches(pattern, t.description)).map((t) => t.id);
+        if (ids.length) await supabase.from("transactions").update({ category_id: c.id }).in("id", ids);
+        return { ok: true, updated: ids.length };
       },
     }),
   };

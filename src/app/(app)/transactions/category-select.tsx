@@ -11,8 +11,10 @@ export function CategorySelect({ id, value, categories }: { id: string; value: s
   const color = categories.find((c) => c.id === current)?.color;
 
   return (
-    <div className="flex items-center gap-2">
-      <span className="size-2 rounded-full" style={{ background: color ?? "transparent", border: color ? "none" : "1px dashed #7c8780" }} />
+    <div
+      className={`relative flex w-full items-center gap-2 rounded-full border px-3 py-1 transition hover:border-line-strong ${current ? "border-line bg-bg-soft/60" : "border-gold/40 bg-gold/5"}`}
+    >
+      <span className="size-2 shrink-0 rounded-full" style={{ background: color ?? "transparent", border: color ? "none" : "1px dashed #e3c27a" }} />
       <select
         value={current}
         disabled={pending}
@@ -24,7 +26,7 @@ export function CategorySelect({ id, value, categories }: { id: string; value: s
             setMsg(res.applied > 0 ? `+${res.applied} similaires` : null);
           });
         }}
-        className={`w-44 cursor-pointer rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs outline-none hover:border-line focus:border-sage/50 ${current ? "text-ink-soft" : "text-gold"}`}
+        className={`min-w-0 flex-1 cursor-pointer appearance-none truncate bg-transparent pr-4 text-xs outline-none ${current ? "text-ink-soft" : "text-gold"}`}
       >
         <option value="">À catégoriser</option>
         {(["depense", "revenu", "transfert"] as const).map((k) => (
@@ -39,7 +41,8 @@ export function CategorySelect({ id, value, categories }: { id: string; value: s
           </optgroup>
         ))}
       </select>
-      {msg && <span className="text-[10px] text-sage">{msg}</span>}
+      <span className="pointer-events-none absolute right-3 text-[10px] text-ink-mute">▾</span>
+      {msg && <span className="absolute -bottom-4 left-3 text-[10px] text-sage">{msg}</span>}
     </div>
   );
 }

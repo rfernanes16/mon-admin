@@ -6,6 +6,7 @@ import { CheckCircle2, FileSpreadsheet, UploadCloud } from "lucide-react";
 import { parseStatement, type ParseResult } from "@/lib/csv/parse";
 import type { Account } from "@/lib/types";
 import { dateFr } from "@/lib/format";
+import { cleanLabel } from "@/lib/clean";
 import { Amount } from "@/components/ui";
 import { importTransactions } from "../../actions";
 
@@ -155,7 +156,7 @@ export function Importer({ accounts }: { accounts: Account[] }) {
                   .map((r) => (
                     <tr key={r.hash} className="table-row">
                       <td className="num whitespace-nowrap px-3 py-2 text-ink-mute">{dateFr(r.date, { day: "2-digit", month: "2-digit", year: "2-digit" })}</td>
-                      <td className="max-w-md truncate px-3 py-2">{r.description}</td>
+                      <td className="max-w-md truncate px-3 py-2" title={r.description}>{cleanLabel(r.description)}</td>
                       <td className="px-3 py-2 text-right">
                         <Amount value={r.amount} sign currency={r.currency} className={r.amount > 0 ? "text-sage" : ""} />
                       </td>

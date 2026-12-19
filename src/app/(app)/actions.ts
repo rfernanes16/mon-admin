@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/supabase/server";
 import { categorize, merchantKey, type Rule } from "@/lib/categorize";
+import { ruleMatches } from "@/lib/clean";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Category } from "@/lib/types";
 
 const str = (f: FormData, k: string) => {
@@ -112,16 +114,61 @@ export async function setTransactionCategory(id: string, categoryId: string | nu
     const pattern = merchantKey(tx.description);
     if (pattern.length >= 3) {
       await supabase.from("category_rules").upsert({ pattern, category_id: categoryId }, { onConflict: "user_id,pattern" });
-      const { count } = await supabase
-        .from("transactions")
-        .update({ category_id: categoryId }, { count: "exact" })
-        .is("category_id", null)
-        .ilike("description", `%${pattern}%`);
-      applied = count ?? 0;
+      applied = await applyRule(supabase, pattern, categoryId);
     }
   }
   done("/transactions", "/budget");
   return { applied };
+}
+
+/** Applique une règle aux transactions encore non catégorisées. */
+async function applyRule(supabase: SupabaseClient, pattern: string, categoryId: string) {
+  const { data } = await supabase.from("transactions").select("id,description").is("category_id", null).limit(5000);
+  const ids = (data ?? []).filter((t) => ruleMatches(pattern, t.description)).map((t) => t.id);
+  if (ids.length) await supabase.from("transactions").update({ category_id: categoryId }).in("id", ids);
+  return ids.length;
+}
+
+/** Classe les transactions restantes avec le copilote (une décision par marchand, puis création de règles). */
+export async function categorizeWithAI() {
+  const { supabase } = await requireUser();
+  const { copilotConfigured } = await import("@/lib/copilot/model");
+  if (!copilotConfigured()) return { error: "Copilote non configuré" };
+  const { categorizeMerchants } = await import("@/lib/copilot/categorize-ai");
+  const [{ data: cats }, { data: txs }] = await Promise.all([
+    supabase.from("categories").select("*"),
+    supabase.from("transactions").select("id,description,amount").is("category_id", null).order("date", { ascending: false }).limit(2000),
+  ]);
+  if (!txs?.length) return { classified: 0, rules: 0 };
+  const groups = new Map<string, { sample: string; amounts: number[]; ids: string[] }>();
+  for (const t of txs) {
+    const key = merchantKey(t.description) || t.description.toLowerCase().slice(0, 30);
+    const g = groups.get(key) ?? { sample: t.description, amounts: [] as number[], ids: [] as string[] };
+    g.amounts.push(Number(t.amount));
+    g.ids.push(t.id);
+    groups.set(key, g);
+  }
+  const entries = [...groups.entries()].slice(0, 150);
+  const decisions = await categorizeMerchants(
+    entries.map(([key, g]) => ({ key, sample: g.sample, amount: g.amounts[0], count: g.ids.length })),
+    (cats ?? []) as Category[],
+  );
+  const byName = new Map((cats ?? []).map((c) => [c.name.toLowerCase(), c.id]));
+  let classified = 0;
+  let rules = 0;
+  for (const d of decisions) {
+    const catId = d.category ? byName.get(d.category.toLowerCase()) : undefined;
+    const g = groups.get(d.key);
+    if (!catId || !g) continue;
+    await supabase.from("transactions").update({ category_id: catId }).in("id", g.ids);
+    classified += g.ids.length;
+    if (d.key.length >= 3 && d.confident) {
+      await supabase.from("category_rules").upsert({ pattern: d.key, category_id: catId }, { onConflict: "user_id,pattern" });
+      rules++;
+    }
+  }
+  done("/transactions", "/budget");
+  return { classified, rules };
 }
 
 export async function deleteTransaction(formData: FormData) {

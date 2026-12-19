@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, CalendarClock, FileUp, Sparkles, Wallet } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { loadSnapshot } from "@/lib/finance";
+import { cleanLabel } from "@/lib/clean";
 import { dateFr, fmtNum } from "@/lib/format";
 import type { Insight } from "@/lib/types";
 import { Amount, Dot, Empty, Progress, SeverityDot } from "@/components/ui";
@@ -306,7 +307,7 @@ export default async function Dashboard() {
                     <li key={tx.id} className="flex items-center gap-3 py-2">
                       <Dot color={c?.color} />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm">{tx.description}</p>
+                        <p className="truncate text-sm" title={tx.description}>{cleanLabel(tx.description)}</p>
                         <p className="text-xs text-ink-mute">
                           {dateFr(tx.date, { day: "numeric", month: "short" })} · {c?.name ?? "Non catégorisé"} · {accById.get(tx.account_id)?.name}
                         </p>

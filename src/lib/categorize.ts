@@ -1,4 +1,6 @@
 import type { Category } from "./types";
+import { ruleMatches } from "./clean";
+export { merchantKey } from "./clean";
 
 export type Rule = { pattern: string; category_id: string };
 
@@ -20,10 +22,9 @@ const DEFAULT_KEYWORDS: [RegExp, string][] = [
 ];
 
 export function categorize(description: string, rules: Rule[], categories: Category[]): string | null {
-  const d = description.toLowerCase();
   // Les règles de l'utilisateur priment, la plus longue d'abord
   const sorted = [...rules].sort((a, b) => b.pattern.length - a.pattern.length);
-  for (const r of sorted) if (d.includes(r.pattern.toLowerCase())) return r.category_id;
+  for (const r of sorted) if (ruleMatches(r.pattern, description)) return r.category_id;
   for (const [re, name] of DEFAULT_KEYWORDS) {
     if (re.test(description)) {
       const c = categories.find((c) => c.name === name);
@@ -31,15 +32,4 @@ export function categorize(description: string, rules: Rule[], categories: Categ
     }
   }
   return null;
-}
-
-/** Extrait un « marchand » d'une description pour créer une règle (« Migros · Lausanne » → « migros ») */
-export function merchantKey(description: string) {
-  return description
-    .split("·")[0]
-    .replace(/\d{2,}[\w*]*/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase()
-    .slice(0, 40);
 }

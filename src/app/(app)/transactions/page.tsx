@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FileUp } from "lucide-react";
+import { FileUp, Trash2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import type { Account, Category, Transaction } from "@/lib/types";
 import { dateFr } from "@/lib/format";
@@ -8,6 +8,8 @@ import { CategorySelect } from "./category-select";
 import { AddTransaction } from "./add-transaction";
 import { RecategorizeButton } from "./recategorize-button";
 import { deleteTransaction } from "../actions";
+import { cleanLabel, detailLabel } from "@/lib/clean";
+import { copilotConfigured } from "@/lib/copilot/model";
 
 export const metadata = { title: "Transactions" };
 
@@ -55,7 +57,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
   return (
     <div>
       <PageHeader eyebrow="Argent" title="Transactions">
-        {(uncategorized ?? 0) > 0 && <RecategorizeButton count={uncategorized ?? 0} />}
+        {(uncategorized ?? 0) > 0 && <RecategorizeButton count={uncategorized ?? 0} ai={copilotConfigured()} />}
         <AddTransaction accounts={accounts} categories={categories} />
         <Link href="/transactions/import" className="btn-primary">
           <FileUp className="size-4" /> Importer un relevé
@@ -115,33 +117,56 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
           )}
         </Empty>
       ) : (
-        <div className="space-y-5">
-          {[...byDay.entries()].map(([day, list]) => (
-            <section key={day}>
-              <p className="eyebrow mb-2 px-1">{dateFr(day, { weekday: "long", day: "numeric", month: "long" })}</p>
-              <div className="card divide-y divide-line/70">
-                {list.map((t) => (
-                  <div key={t.id} className="group flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 md:flex-nowrap">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm">{t.description}</p>
-                      <p className="text-xs text-ink-mute">
-                        {accById.get(t.account_id)?.name ?? "—"}
-                        {t.source === "manuel" && " · saisie manuelle"}
-                      </p>
+        <div className="card overflow-hidden">
+          <div className="hidden grid-cols-[minmax(0,1fr)_13rem_9rem_2rem] items-center gap-4 border-b border-line px-5 py-2.5 text-[11px] uppercase tracking-[0.12em] text-ink-mute md:grid">
+            <span>Opération</span>
+            <span>Catégorie</span>
+            <span className="text-right">Montant</span>
+            <span />
+          </div>
+          {[...byDay.entries()].map(([day, list]) => {
+            const dayTotal = list.reduce((s, t) => s + Number(t.amount), 0);
+            return (
+              <section key={day}>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b border-line/60 bg-bg-soft/60 px-5 py-2 md:grid-cols-[minmax(0,1fr)_13rem_9rem_2rem]">
+                  <p className="eyebrow">{dateFr(day, { weekday: "long", day: "numeric", month: "long" })}</p>
+                  <span className="hidden md:block" />
+                  <Amount value={dayTotal} sign className="text-right text-xs text-ink-mute" />
+                  <span className="hidden md:block" />
+                </div>
+                {list.map((t) => {
+                  const detail = detailLabel(t.description);
+                  return (
+                    <div
+                      key={t.id}
+                      className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 border-b border-line/40 px-5 py-3 transition-colors last:border-0 hover:bg-panel-2/50 md:grid-cols-[minmax(0,1fr)_13rem_9rem_2rem]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm" title={t.description}>
+                          {cleanLabel(t.description)}
+                        </p>
+                        <p className="truncate text-xs text-ink-mute" title={t.description}>
+                          {accById.get(t.account_id)?.name ?? "—"}
+                          {t.source === "manuel" && " · saisie manuelle"}
+                          {detail && ` · ${detail}`}
+                        </p>
+                      </div>
+                      <div className="order-last col-span-2 md:order-none md:col-span-1">
+                        <CategorySelect id={t.id} value={t.category_id} categories={categories} />
+                      </div>
+                      <Amount value={Number(t.amount)} sign className={`text-right text-sm ${Number(t.amount) > 0 ? "text-sage" : ""}`} currency={t.currency} />
+                      <form action={deleteTransaction} className="hidden justify-end md:flex">
+                        <input type="hidden" name="id" value={t.id} />
+                        <button className="grid size-7 place-items-center rounded-lg text-ink-mute opacity-0 transition hover:bg-coral/10 hover:text-coral group-hover:opacity-100" title="Supprimer">
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </form>
                     </div>
-                    <CategorySelect id={t.id} value={t.category_id} categories={categories} />
-                    <Amount value={Number(t.amount)} sign className={`w-32 text-right ${Number(t.amount) > 0 ? "text-sage" : ""}`} currency={t.currency} />
-                    <form action={deleteTransaction}>
-                      <input type="hidden" name="id" value={t.id} />
-                      <button className="text-xs text-ink-mute opacity-0 transition hover:text-coral group-hover:opacity-100" title="Supprimer">
-                        ✕
-                      </button>
-                    </form>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ))}
+                  );
+                })}
+              </section>
+            );
+          })}
         </div>
       )}
     </div>

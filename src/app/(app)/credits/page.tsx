@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { AlertTriangle, CalendarClock, CreditCard, FileUp, HandCoins, Sparkles } from "lucide-react";
 import { requireUser } from "@/lib/supabase/server";
 import { loadSnapshot } from "@/lib/finance";
+import { cardPlan } from "@/lib/strategy";
 import { analyzeAccountCosts, ASSUMED_FLOOR, CURRENCIES, debtTotals, debtViews, DEBT_KINDS, FEE_LABELS, SWISS_MAX_RATE, type AccountCost, type DebtView, type FeeKind } from "@/lib/credit";
 import { cleanLabel } from "@/lib/clean";
 import { dateFr, fmtNum } from "@/lib/format";
@@ -190,6 +191,7 @@ export default async function CreditsPage() {
   const { supabase, user } = await requireUser();
   const s = await loadSnapshot(supabase, user.id);
   const views = debtViews(s);
+  const plan = cardPlan(s);
   const totals = debtTotals(views);
   const costs = analyzeAccountCosts(s);
   const cardViews = views.filter((v) => v.kind === "carte_credit");
@@ -260,7 +262,7 @@ export default async function CreditsPage() {
         {cardViews.length || cardAccountsWithoutDebt.length ? (
           <div className="grid gap-4 lg:grid-cols-2">
             {cardViews.map((v) => (
-              <CardPanel key={v.id} v={v} cost={v.account_id ? costByAccount.get(v.account_id) : undefined} formProps={formProps} />
+              <CardPanel key={v.id} v={v} cost={v.account_id ? costByAccount.get(v.account_id) : undefined} formProps={formProps} planned={plan ? (plan.byCard.get(v.id) ?? []) : undefined} />
             ))}
             {cardAccountsWithoutDebt.map((c) => (
               <CardCost key={c.accountId} c={c} account={s.accounts.find((a) => a.id === c.accountId)!} fiches={unlinkedCards} formProps={formProps} />
@@ -371,7 +373,7 @@ const ruleLabel = (v: Debt) =>
     .join(", ");
 
 /** Une carte de crédit : solde, limite, prochain paiement, coût en ne payant que le minimum */
-function CardPanel({ v, cost, formProps }: { v: DebtView; cost?: AccountCost; formProps: FormProps }) {
+function CardPanel({ v, cost, formProps, planned }: { v: DebtView; cost?: AccountCost; formProps: FormProps; planned?: number[] }) {
   const cur = v.currency;
   const n = (x: number) => `${fmtNum(x, 2)} ${cur}`;
   const used = v.balanceNative;
@@ -443,6 +445,13 @@ function CardPanel({ v, cost, formProps }: { v: DebtView; cost?: AccountCost; fo
           <Row label="Prochain paiement" tone={v.overdue ? "gold" : undefined}>
             {v.nextPayment != null ? n(v.nextPayment) : "—"}
             {v.next_due_date ? ` · ${dateFr(v.next_due_date, { day: "numeric", month: "short" })}` : ""}
+          </Row>
+        )}
+        {planned && planned.length > 0 && (
+          <Row label="À payer pour ton plan" tone="sage">
+            {fmtNum(planned[0], 2)} CHF
+            {planned.length > 1 ? ` · puis ${fmtNum(planned[1], 2)}` : " · dernier paiement"}
+            {planned.length > 1 && <span className="block text-[10px] text-ink-mute">soldée dans {planned.length} mois</span>}
           </Row>
         )}
         {rule && <Row label="Minimum exigé">{rule}</Row>}

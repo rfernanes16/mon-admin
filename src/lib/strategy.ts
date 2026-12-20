@@ -264,3 +264,24 @@ export function paymentAdvice(s: Snapshot, f: Forecast): PaymentAdvice[] {
       };
     });
 }
+
+/**
+ * Plan des cartes enregistré (profil) : montants à virer, en CHF, mois par mois pour chaque carte.
+ * null si aucun plan n'est enregistré ou s'il n'y a pas de carte à rembourser.
+ */
+export function cardPlan(s: Snapshot): { extra: number; byCard: Map<string, number[]>; cardsMonths: number } | null {
+  const extra = s.profile?.card_extra_monthly;
+  if (extra == null) return null;
+  const debts = payoffDebts(debtViews(s));
+  if (!debts.some((d) => d.prepayable)) return null;
+  const ava = simulatePayoff(debts, Number(extra), "avalanche");
+  const snow = simulatePayoff(debts, Number(extra), "boule-de-neige");
+  const r = ava.totalInterest <= snow.totalInterest + 0.5 ? ava : snow;
+  const byCard = new Map<string, number[]>();
+  for (const d of debts.filter((x) => x.prepayable)) byCard.set(d.id, r.schedule.map((m) => m.payments.find((p) => p.id === d.id)?.amount ?? 0));
+  for (const [id, list] of byCard) {
+    while (list.length && !list[list.length - 1]) list.pop();
+    byCard.set(id, list);
+  }
+  return { extra: Number(extra), byCard, cardsMonths: r.cardsMonths };
+}

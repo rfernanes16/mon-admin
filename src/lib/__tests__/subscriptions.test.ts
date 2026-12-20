@@ -107,3 +107,15 @@ describe("correctifs de la revue", () => {
     expect(list[0].group).toBe("autre");
   });
 });
+
+describe("clé commune avec la détection", () => {
+  it("une hausse est vue même si le mois est dans le libellé", () => {
+    const now = new Date();
+    const M = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+    const t = [100, 100, 100, 130].map((a, i) => {
+      const d = new Date(now.getFullYear(), now.getMonth() - (4 - i), 3);
+      return tx(isoDate(d), -a, `Loyer ${M[d.getMonth()]} Régie X`);
+    });
+    expect(listSubscriptions(makeSnapshot({ transactions: t }))[0].flags).toContain("hausse");
+  });
+});

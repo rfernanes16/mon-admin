@@ -1,6 +1,6 @@
 import type { Snapshot } from "./finance";
 import type { Contract } from "./types";
-import { detectRecurring } from "./forecast";
+import { detectRecurring, recurringKey } from "./forecast";
 import { merchantKey } from "./clean";
 import { FREQUENCY_PER_YEAR, isoDate } from "./format";
 
@@ -80,7 +80,7 @@ export function listSubscriptions(s: Snapshot): Subscription[] {
   const debits = new Map<string, { date: string; amount: number; account: string }[]>();
   for (const t of s.transactions) {
     if (t.amount >= 0) continue;
-    const k = merchantKey(t.description);
+    const k = recurringKey(t.description);
     const list = debits.get(k) ?? [];
     list.push({ date: t.date, amount: -t.amount, account: t.account_id });
     debits.set(k, list);

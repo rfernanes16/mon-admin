@@ -20,7 +20,7 @@ export function snapshotToContext(s: Snapshot, memory: string[]): string {
       p?.display_name && `Prénom : ${p.display_name}`,
       p?.monthly_income && `Revenu mensuel déclaré : ${f(p.monthly_income)}`,
       `Objectif d'épargne : ${p?.savings_rate_target ?? 20} % du revenu`,
-      `Coussin de sécurité visé : ${p?.emergency_fund_months ?? 6} mois de dépenses`,
+      `Coussin de sécurité : premier objectif 1 mois de dépenses de côté, puis ${p?.emergency_fund_months ?? 6} mois`,
       p?.risk_profile && `Profil de risque : ${p.risk_profile}`,
       p?.canton && `Canton : ${p.canton}`,
       p?.birth_year && `Né en ${p.birth_year}`,
@@ -149,7 +149,7 @@ export function snapshotToContext(s: Snapshot, memory: string[]): string {
   if (pd.length) {
     const b = simulatePayoff(pd, 0, "avalanche");
     lines.push(
-      `Crédits et plans de paiement : selon contrat, jamais remboursés plus tôt (choix de l'utilisateur). Seules les cartes s'accélèrent. Au minimum : cartes à zéro dans ${b.cardsMonths} mois, toutes les dettes terminées dans ${b.months} mois, ${f(b.totalInterest)} d'intérêts.`,
+      `Crédits et plans de paiement : selon contrat, jamais remboursés plus tôt (choix de l'utilisateur). Seules les cartes s'accélèrent. Au minimum : ${!b.cardsMonths ? "aucune carte à rembourser" : b.cardsMonths >= 600 ? "cartes jamais à zéro à ce rythme" : `cartes à zéro dans ${b.cardsMonths} mois`}, ${b.months >= 600 ? "dettes jamais terminées à ce rythme" : `toutes les dettes terminées dans ${b.months} mois`}, ${f(b.totalInterest)} d'intérêts.`,
     );
     for (const x of b.freed) lines.push(`- Dans ${x.month} mois, fin de ${x.name} : ${f(x.amount)}/mois libérés.`);
   }

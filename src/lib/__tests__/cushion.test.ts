@@ -15,6 +15,9 @@ describe("cushion", () => {
     expect(c.target).toBe(500);
     expect(c.progress).toBe(0);
   });
+  it("l'objectif n'est jamais sous le seuil d'alerte", () => {
+    expect(cushion(makeSnapshot({ totals: { liquid: 400, avgMonthlyExpense: 300 } })).target).toBe(500);
+  });
   it("la progression plafonne à 100 %", () => {
     expect(cushion(makeSnapshot({ totals: { liquid: 9000, avgMonthlyExpense: 3000 } })).progress).toBe(1);
   });

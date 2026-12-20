@@ -26,7 +26,11 @@ describe("isFixedCategory", () => {
     expect(isFixedCategory(cat("Courses"))).toBe(false);
     expect(isFixedCategory(cat("Restaurants"))).toBe(false);
   });
-  it("le choix de l'utilisateur l'emporte", () => {
+  it("pas de faux fixes", () => {
+    for (const n of ["Automobile", "Garde-robe", "Sauvegarde cloud", "Prêt-à-porter"]) expect(isFixedCategory(cat(n))).toBe(false);
+    for (const n of ["Électricité", "Garde des enfants", "Prêt auto", "Mobile"]) expect(isFixedCategory(cat(n))).toBe(true);
+  });
+    it("le choix de l'utilisateur l'emporte", () => {
     expect(isFixedCategory(cat("Courses", { is_fixed: true }))).toBe(true);
     expect(isFixedCategory(cat("Loyer", { is_fixed: false }))).toBe(false);
   });
@@ -57,6 +61,11 @@ describe("spendingSplit", () => {
     // 11/31 du mois écoulé, 450 sur 600 = 75 % > 115 % du rythme
     expect(spendingSplit(s, today).variable.rows.find((r) => r.id === "Courses")?.status).toBe("rythme");
   });
+  it("pas de « rythme » sur un tout petit montant en début de mois", () => {
+    const c = cat("Courses", { monthly_budget: 600 });
+    const r = spendingSplit(makeSnapshot({ categories: [c], byCategory: [spend(c, 30, 600)] }), new Date(2027, 0, 1));
+    expect(r.variable.rows[0].status).toBe("ok");
+  });
   it("ne produit pas de NaN sans données", () => {
     const v = spendingSplit(makeSnapshot(), today).variable;
     expect(v.perDay).toBe(0);
@@ -73,12 +82,13 @@ describe("alertes", () => {
 });
 
 describe("projection et budgets variables", () => {
-  it("les dépenses courantes suivent les budgets variables quand ils existent", () => {
+  it("les dépenses courantes remplacent la moyenne des variables par leur budget, le reste inchangé", () => {
     const courses = cat("Courses", { monthly_budget: 600 });
     const sorties = cat("Sorties", { monthly_budget: 300 });
     const s = makeSnapshot({ categories: [courses, sorties], byCategory: [spend(courses, 0, 700), spend(sorties, 0, 100)], totals: { avgMonthlyExpense: 5000 } });
     const fc = buildForecast(s, 30);
-    expect(fc.dailyVariable).toBeCloseTo(900 / 30, 6);
+    // 5000 de dépenses moyennes (fixes non récurrents compris), courses −100, sorties +200
+    expect(fc.dailyVariable).toBeCloseTo(5100 / 30, 6);
     expect(fc.variableSource).toBe("budgets");
   });
 });

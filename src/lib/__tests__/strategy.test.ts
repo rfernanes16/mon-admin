@@ -39,3 +39,10 @@ describe("simulatePayoff", () => {
     ]);
   });
 });
+
+describe("correctifs de la revue", () => {
+  it("une facture payée en une fois ne libère pas de marge mensuelle", () => {
+    const bill: PayoffDebt = { id: "f", name: "Facture impôt", balance: 3000, rate: 0, minPayment: 3000, prepayable: false, oneOff: true };
+    expect(simulatePayoff([bill, loan], 0, "avalanche").freed).toEqual([{ month: 12, name: "Crédit privé", amount: 200 }]);
+  });
+});

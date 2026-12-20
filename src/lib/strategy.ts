@@ -8,7 +8,7 @@ import { isoDate } from "./format";
 // Stratégie de désendettement (simulation mois par mois)
 // ---------------------------------------------------------------------------
 /** prepayable : seule une carte de crédit se rembourse plus vite ; crédits, leasing et plans de paiement suivent leur contrat. */
-export type PayoffDebt = { id: string; name: string; balance: number; rate: number; minPayment: number; prepayable: boolean };
+export type PayoffDebt = { id: string; name: string; balance: number; rate: number; minPayment: number; prepayable: boolean; oneOff?: boolean };
 export type PayoffResult = {
   months: number; // jusqu'à zéro dette (600 = jamais)
   cardsMonths: number; // jusqu'à zéro sur les cartes (0 = aucune carte)
@@ -28,6 +28,7 @@ export function payoffDebts(views: DebtView[]): PayoffDebt[] {
       balance: v.effectiveBalance,
       rate: v.interest_rate ?? 0,
       prepayable: v.kind === "carte_credit",
+      oneOff: v.kind !== "carte_credit" && !(v.installment && v.frequency !== "unique"), // facture payée en une fois
       minPayment:
         v.kind === "carte_credit"
           ? v.nextPaymentChf || Math.max(50, v.effectiveBalance * 0.03)
@@ -81,7 +82,7 @@ export function simulatePayoff(debts: PayoffDebt[], extra: number, method: "aval
       if (d.balance <= 0.01 && !order.find((o) => o.id === d.id)) {
         d.balance = 0;
         order.push({ id: d.id, name: d.name, paidOffMonth: month });
-        if (!d.prepayable) freed.push({ month, name: d.name, amount: Math.round(d.minPayment * 100) / 100 });
+        if (!d.prepayable && !d.oneOff) freed.push({ month, name: d.name, amount: Math.round(d.minPayment * 100) / 100 });
       }
     }
     if (cards.length && !cardsMonths && cards.every((d) => d.balance <= 0)) cardsMonths = month;

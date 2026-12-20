@@ -1,4 +1,4 @@
-import { isFixedCategory } from "./spending";
+import { isFixedCategory, tooFast } from "./spending";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   AccountBalance,
@@ -328,7 +328,7 @@ export function computeAlerts(s: Snapshot): RuleAlert[] {
         });
       continue;
     }
-    if (ratio < 1 && monthProgress < 0.95 && c.spent > c.budget * monthProgress * 1.15 && ratio >= 0.5) {
+    if (tooFast(c.spent, c.budget, monthProgress)) {
       out.push({
         key: `budget-pace-${c.category.id}-${month}`,
         severity: "info",

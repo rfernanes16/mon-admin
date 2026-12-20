@@ -3,7 +3,12 @@ import type { Category } from "./types";
 
 // Ce qui est prévu d'avance chaque mois : on le paie, on ne le « dépense » pas
 const FIXED_NAMES =
-  /loyer|logement|hypoth|charges|assurance|lamal|caisse.maladie|t[ée]l[ée]phon|mobile|internet|abonnement|imp[oô]t|cr[ée]dit|leasing|pr[êe]t|serafe|transports? publics?|cff|abonnement g[ée]n[ée]ral|cr[èe]che|garde|pension|[ée]colage|frais bancaires/i;
+  /loyer|logement|hypoth|charges|assurance|lamal|caisse.maladie|t[ée]l[ée]phon|(?<!auto)mobile\b|internet|abonnement|imp[oô]t|cr[ée]dit|leasing|\bpr[êe]t\b(?!-)|serafe|transports? publics?|\bcff\b|[ée]lectricit[ée]|[ée]nergie|chauffage|\bgarde (?:d|des)\b|cr[èe]che|pension|[ée]colage|frais bancaires|parking/i;
+
+/** Dépense trop rapide : au-delà de 115 % du rythme du mois et déjà la moitié du budget (même règle que les alertes). */
+export function tooFast(spent: number, budget: number, monthProgress: number) {
+  return spent < budget && monthProgress < 0.95 && spent > budget * monthProgress * 1.15 && spent >= budget * 0.5;
+}
 
 /** Fixe si l'utilisateur l'a dit, sinon deviné d'après le nom. */
 export function isFixedCategory(c: Pick<Category, "name"> & { is_fixed?: boolean | null }): boolean {
@@ -38,7 +43,7 @@ export function spendingSplit(s: Pick<Snapshot, "categories" | "byCategory">, to
       if (spent) rows.push({ id: c.id, name: c.name, color: c.color, budget: null, spent, left: null, status: "sans-budget" });
       continue;
     }
-    const status = spent >= budget ? "depasse" : monthProgress < 0.95 && spent > budget * monthProgress * 1.15 ? "rythme" : "ok";
+    const status = spent >= budget ? "depasse" : tooFast(spent, budget, monthProgress) ? "rythme" : "ok";
     rows.push({ id: c.id, name: c.name, color: c.color, budget, spent, left: budget - spent, status });
   }
   const budgeted = rows.filter((r) => r.budget != null);
@@ -60,11 +65,13 @@ export function spendingSplit(s: Pick<Snapshot, "categories" | "byCategory">, to
   };
 }
 
-/** Dépenses courantes mensuelles d'après les budgets variables (null si aucun budget variable). */
-export function variableMonthly(s: Pick<Snapshot, "categories" | "byCategory">): number | null {
-  const vars = s.categories.filter((c) => c.kind === "depense" && !isFixedCategory(c));
-  if (!vars.some((c) => c.monthly_budget)) return null;
+/**
+ * Écart à appliquer aux dépenses courantes : Σ (budget − moyenne 3 mois) des catégories variables budgétées.
+ * null si aucune catégorie variable n'a de budget.
+ */
+export function variableBudgetShift(s: Pick<Snapshot, "categories" | "byCategory">): number | null {
+  const vars = s.categories.filter((c) => c.kind === "depense" && !isFixedCategory(c) && c.monthly_budget);
+  if (!vars.length) return null;
   const avg = new Map(s.byCategory.filter((c) => c.category).map((c) => [c.category!.id, c.avg3]));
-  const unclassified = s.byCategory.find((c) => !c.category)?.avg3 ?? 0;
-  return vars.reduce((t, c) => t + (c.monthly_budget ? Number(c.monthly_budget) : avg.get(c.id) ?? 0), 0) + unclassified;
+  return vars.reduce((t, c) => t + Number(c.monthly_budget) - (avg.get(c.id) ?? 0), 0);
 }

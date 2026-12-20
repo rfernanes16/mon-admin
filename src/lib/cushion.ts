@@ -8,7 +8,7 @@ import type { Snapshot } from "./finance";
 export function cushion(s: Pick<Snapshot, "totals">) {
   const avg = s.totals.avgMonthlyExpense;
   const floor = Math.max(500, avg * 0.25);
-  const target = avg > 0 ? avg : floor;
+  const target = Math.max(avg, floor);
   const progress = avg > 0 ? Math.max(0, Math.min(1, s.totals.liquid / target)) : 0;
   return { target, floor, progress };
 }

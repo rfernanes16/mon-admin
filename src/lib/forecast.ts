@@ -1,6 +1,6 @@
 import type { Snapshot } from "./finance";
 import { cushion } from "./cushion";
-import { variableMonthly } from "./spending";
+import { variableBudgetShift } from "./spending";
 import { merchantKey, cleanLabel } from "./clean";
 import { FREQUENCY_PER_YEAR, fmtNum, isoDate } from "./format";
 import type { ExpectedIncome } from "./types";
@@ -47,6 +47,8 @@ export type Recurring = { key: string; label: string; amount: number; day: numbe
 // Les mois dans un libellé (« Salaire novembre ») changeraient la clé chaque mois
 const MONTH_NAMES =
   /\b(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre|januar|februar|m[äa]rz|april|juni|juli|august|oktober|dezember)\b/gi;
+/** Clé de marchand sans nom de mois, partagée par la détection des récurrents et les abonnements. */
+export const recurringKey = (description: string) => merchantKey(description.normalize("NFC").replace(MONTH_NAMES, " "));
 const median = (vals: number[]) => {
   const v = [...vals].sort((a, b) => a - b);
   const m = Math.floor(v.length / 2);
@@ -65,7 +67,7 @@ export function detectRecurring(s: Snapshot): Recurring[] {
     if (t.category_id && catKind.get(t.category_id) === "transfert") continue;
     const m = t.date.slice(0, 7);
     if (!months.has(m)) continue;
-    const key = `${merchantKey(t.description.replace(MONTH_NAMES, " "))}|${t.amount > 0 ? "+" : "-"}`;
+    const key = `${recurringKey(t.description)}|${t.amount > 0 ? "+" : "-"}`;
     const g = groups.get(key) ?? { label: cleanLabel(t.description), byMonth: new Map<string, number>(), days: [] as number[] };
     g.byMonth.set(m, (g.byMonth.get(m) ?? 0) + Number(t.amount));
     g.days.push(Number(t.date.slice(8, 10)));
@@ -107,8 +109,17 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
     }
   }
   // Une entrée détectée est remplacée par un revenu déclaré régulier d'un montant proche (±30 %)
-  const regular = s.expectedIncomes.filter((e) => e.recurrence !== "unique");
-  const detectedIncomes = recurring.filter((r) => r.amount > 0 && !regular.some((e) => Math.abs(Number(e.amount) - r.amount) <= r.amount * 0.3));
+  // (seulement les revenus encore actifs ; chaque revenu déclaré ne couvre qu'une entrée détectée)
+  const regular = declared.filter((e) => e.recurrence !== "unique" && (!e.until_date || e.until_date >= isoDate(today)));
+  const used = new Set<string>();
+  const detectedIncomes = recurring
+    .filter((r) => r.amount > 0)
+    .sort((a, b) => b.amount - a.amount)
+    .filter((r) => {
+      const match = regular.find((e) => !used.has(e.id) && Math.abs(Number(e.amount) - r.amount) <= r.amount * 0.3);
+      if (match) used.add(match.id);
+      return !match;
+    });
 
   for (const r of recurring) {
     if (r.amount > 0 && !detectedIncomes.includes(r)) continue;
@@ -178,9 +189,11 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
   const recurringOut = recurring.filter((r) => r.amount < 0).reduce((t, r) => t - r.amount, 0);
   const recurringIn = detectedIncomes.reduce((t, r) => t + r.amount, 0);
   // Dépenses courantes : les budgets variables s'ils sont remplis, sinon la moyenne des sorties moins les récurrentes
-  const fromBudgets = variableMonthly(s);
-  const variableSource: "budgets" | "moyenne" = fromBudgets != null ? "budgets" : "moyenne";
-  const dailyVariable = (fromBudgets ?? Math.max(0, s.totals.avgMonthlyExpense - recurringOut)) / 30;
+  // Base : moyenne des sorties moins les récurrentes (déjà dans les flux). Si des budgets variables existent,
+  // on remplace la moyenne de ces catégories par leur budget, sans toucher au reste (fixes non récurrents compris).
+  const budgetShift = variableBudgetShift(s);
+  const variableSource: "budgets" | "moyenne" = budgetShift != null ? "budgets" : "moyenne";
+  const dailyVariable = Math.max(0, s.totals.avgMonthlyExpense - recurringOut + (budgetShift ?? 0)) / 30;
 
   const byDate = new Map<string, number>();
   for (const f of flows) byDate.set(f.date, (byDate.get(f.date) ?? 0) + f.amount);
@@ -409,7 +422,7 @@ export function computeDecisions(s: Snapshot, f: Forecast): Decision[] {
           key: "desendettement",
           priority: 2,
           title: `+${fmt(extra)}/mois sur tes cartes : ${fmt(base.totalInterest - plan.totalInterest)} d'intérêts économisés`,
-          why: `Cartes à zéro ${base.cardsMonths - plan.cardsMonths} mois plus tôt, la plus chère d'abord. Tes crédits, eux, suivent leur contrat.`,
+          why: `${base.cardsMonths >= 600 ? `Cartes à zéro en ${plan.cardsMonths} mois au lieu de jamais au minimum` : `Cartes à zéro ${base.cardsMonths - plan.cardsMonths} mois plus tôt`}, la plus chère d'abord. Tes crédits, eux, suivent leur contrat.`,
           ask: `Je veux solder mes cartes de crédit (pas mes crédits, qui suivent leur contrat). Propose-moi un plan : +${extra} CHF par mois sur les cartes, ou mieux selon ma situation. Dis-moi aussi s'il vaut mieux utiliser une partie de mes liquidités.`,
         });
       }

@@ -56,3 +56,20 @@ describe("détection du salaire", () => {
     expect(fc.incomeSource).toBe("declare");
   });
 });
+
+describe("correctifs de la revue (salaire)", () => {
+  it("un ancien salaire terminé ou incertain n'efface pas le salaire détecté", () => {
+    const s = makeSnapshot({
+      transactions: salaries([4900, 4900, 4900, 4900]),
+      expectedIncomes: [
+        income({ id: "old", label: "Ancien employeur", amount: 4500, recurrence: "mensuel", expected_date: "2025-01-25", until_date: "2026-06-30" }),
+        income({ id: "unc", label: "Mandat", amount: 4800, recurrence: "mensuel", certainty: "incertain" }),
+      ],
+    });
+    expect(buildForecast(s, 60).detectedIncomes).toHaveLength(1);
+  });
+  it("le libellé d'un mois en NFD est aussi reconnu", () => {
+    const r = detectRecurring(makeSnapshot({ transactions: salaries([4900, 4900, 4900, 4900], (m) => `SALAIRE ${MONTHS[m.getMonth()].normalize("NFD")}`) }));
+    expect(r.filter((x) => x.amount > 0)).toHaveLength(1);
+  });
+});

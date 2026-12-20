@@ -34,6 +34,7 @@ export type Category = {
   icon: string | null;
   monthly_budget: number | null;
   account_id: string | null; // compte depuis lequel ce budget est payé (enveloppe)
+  is_fixed?: boolean | null; // dépense fixe (prévue d'avance) ; vide = deviné d'après le nom
 };
 
 export type BudgetTransfer = {

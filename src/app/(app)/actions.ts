@@ -84,6 +84,13 @@ export async function setBudget(categoryId: string, amount: number | null) {
   done("/budget");
 }
 
+export async function setCategoryFixed(categoryId: string, fixed: boolean) {
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("categories").update({ is_fixed: fixed }).eq("id", categoryId);
+  if (error) throw new Error(error.message.includes("is_fixed") ? "Exécute d'abord la migration 0006 dans Supabase." : error.message);
+  done("/budget", "/projection");
+}
+
 export async function applyBudgetSuggestions(items: { id: string; amount: number }[]) {
   const { supabase } = await requireUser();
   for (const it of items.slice(0, 50)) {

@@ -77,7 +77,7 @@ export default async function ProjectionPage({ searchParams }: { searchParams: P
             <p className="eyebrow">Liquidités prévues · {h} jours</p>
             <p className="mt-1 text-sm text-ink-mute">
               Départ : {fmtNum(fc.start)} CHF · revenus {fc.incomeSource === "declare" ? "déclarés" : fc.incomeSource === "detecte" ? "détectés (à confirmer)" : "inconnus"} · dépenses courantes ≈{" "}
-              {fmtNum(fc.dailyVariable * 30)} CHF/mois
+              {fmtNum(fc.dailyVariable * 30)} CHF/mois {fc.variableSource === "budgets" ? "(tes budgets variables)" : "(moyenne des derniers mois)"}
             </p>
           </div>
           <div className="flex flex-wrap gap-6 text-right">

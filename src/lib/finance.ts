@@ -1,3 +1,4 @@
+import { isFixedCategory } from "./spending";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   AccountBalance,
@@ -310,9 +311,32 @@ export function computeAlerts(s: Snapshot): RuleAlert[] {
   const month = s.months[s.months.length - 1].month;
   const fmt = (n: number) => `${fmtNum(n, 2)} CHF`;
 
+  const now = new Date();
+  const monthProgress = now.getDate() / new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   for (const c of s.byCategory) {
     if (!c.category || !c.budget) continue;
     const ratio = c.spent / c.budget;
+    const fixed = isFixedCategory(c.category);
+    if (fixed) {
+      // Une dépense fixe à 80 % n'est pas une alerte ; seul un montant plus élevé que prévu en est une
+      if (ratio > 1.05)
+        out.push({
+          key: `budget-over-${c.category.id}-${month}`,
+          severity: "info",
+          title: `« ${c.category.name} » plus cher que prévu`,
+          body: `${fmt(c.spent)} payés pour ${fmt(c.budget)} prévus ce mois-ci. Hausse de prix à vérifier ?`,
+        });
+      continue;
+    }
+    if (ratio < 1 && monthProgress < 0.95 && c.spent > c.budget * monthProgress * 1.15 && ratio >= 0.5) {
+      out.push({
+        key: `budget-pace-${c.category.id}-${month}`,
+        severity: "info",
+        title: `« ${c.category.name} » : tu dépenses plus vite que prévu`,
+        body: `${fmt(c.spent)} sur ${fmt(c.budget)} alors que ${Math.round(monthProgress * 100)} % du mois est passé. Il reste ${fmt(c.budget - c.spent)}.`,
+      });
+      continue;
+    }
     if (ratio >= 1) {
       out.push({
         key: `budget-over-${c.category.id}-${month}`,

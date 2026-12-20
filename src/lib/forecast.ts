@@ -1,5 +1,6 @@
 import type { Snapshot } from "./finance";
 import { cushion } from "./cushion";
+import { variableMonthly } from "./spending";
 import { merchantKey, cleanLabel } from "./clean";
 import { FREQUENCY_PER_YEAR, fmtNum, isoDate } from "./format";
 import type { ExpectedIncome } from "./types";
@@ -38,6 +39,7 @@ export type Forecast = {
   recurringOut: number; // par mois
   incomeSource: "declare" | "detecte" | "aucun";
   detectedIncomes: Recurring[]; // entrées régulières repérées sur les relevés, pas encore déclarées
+  variableSource: "budgets" | "moyenne"; // d'où viennent les dépenses courantes
 };
 
 export type Recurring = { key: string; label: string; amount: number; day: number };
@@ -175,7 +177,10 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
   // Dépenses variables : moyenne mensuelle des sorties moins les sorties récurrentes, étalée par jour
   const recurringOut = recurring.filter((r) => r.amount < 0).reduce((t, r) => t - r.amount, 0);
   const recurringIn = detectedIncomes.reduce((t, r) => t + r.amount, 0);
-  const dailyVariable = Math.max(0, s.totals.avgMonthlyExpense - recurringOut) / 30;
+  // Dépenses courantes : les budgets variables s'ils sont remplis, sinon la moyenne des sorties moins les récurrentes
+  const fromBudgets = variableMonthly(s);
+  const variableSource: "budgets" | "moyenne" = fromBudgets != null ? "budgets" : "moyenne";
+  const dailyVariable = (fromBudgets ?? Math.max(0, s.totals.avgMonthlyExpense - recurringOut)) / 30;
 
   const byDate = new Map<string, number>();
   for (const f of flows) byDate.set(f.date, (byDate.get(f.date) ?? 0) + f.amount);
@@ -207,6 +212,7 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
     recurringOut,
     incomeSource: declared.length && !detectedIncomes.length ? "declare" : detectedIncomes.length ? "detecte" : declared.length ? "declare" : "aucun",
     detectedIncomes,
+    variableSource,
   };
 }
 

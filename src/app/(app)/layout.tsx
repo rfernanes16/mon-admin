@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { BottomNav, SideNav } from "@/components/nav";
+import { BottomNav, MobileMenu, SideNav } from "@/components/nav";
 import { signOut } from "../connexion/actions";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
@@ -39,7 +39,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           </form>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 px-4 pb-28 pt-6 md:px-10 md:pb-12 md:pt-10">{children}</main>
+      <main className="min-w-0 flex-1 px-4 pb-28 pt-6 md:px-10 md:pb-12 md:pt-10">
+        <MobileMenu unread={unread} />
+        {children}
+      </main>
       <BottomNav unread={unread} />
     </div>
   );

@@ -23,7 +23,7 @@ export function incomeOccurrences(e: ExpectedIncome, from: Date, to: Date): stri
   return out;
 }
 
-export type Flow = { date: string; label: string; amount: number; source: "recurrent" | "contrat" | "echeance" | "facture" | "revenu" | "credit"; uncertain?: boolean };
+export type Flow = { date: string; label: string; amount: number; source: "recurrent" | "contrat" | "echeance" | "impot" | "facture" | "revenu" | "credit"; uncertain?: boolean };
 export type Forecast = {
   horizonDays: number;
   start: number;
@@ -138,15 +138,16 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
 
   for (const d of s.deadlines) {
     if (d.amount && !d.done) {
-      const dd = d.due_date < isoDate(today) ? isoDate(new Date(today.getTime() + 86_400_000)) : d.due_date;
-      if (new Date(dd) <= end) flows.push({ date: dd, label: d.title, amount: -Number(d.amount), source: "echeance" });
+      // Le solde du jour est déjà connu : ce qui est dû aujourd'hui ou avant tombe demain
+      const dd = d.due_date <= isoDate(today) ? isoDate(new Date(today.getTime() + 86_400_000)) : d.due_date;
+      if (dd <= isoDate(end)) flows.push({ date: dd, label: d.title, amount: -Number(d.amount), source: d.kind === "impot" ? "impot" : "echeance" });
     }
   }
   for (const doc of s.documents) {
     if (doc.status === "a_payer" && doc.amount) {
       const due = doc.due_date ?? isoDate(new Date(today.getTime() + 7 * 86_400_000));
-      const dd = due < isoDate(today) ? isoDate(new Date(today.getTime() + 86_400_000)) : due;
-      if (new Date(dd) <= end) flows.push({ date: dd, label: doc.title, amount: -Number(doc.amount), source: "facture" });
+      const dd = due <= isoDate(today) ? isoDate(new Date(today.getTime() + 86_400_000)) : due;
+      if (dd <= isoDate(end)) flows.push({ date: dd, label: doc.title, amount: -Number(doc.amount), source: "facture" });
     }
   }
   flows.sort((a, b) => a.date.localeCompare(b.date));

@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { ArrowRight, CalendarClock, FileUp, Sparkles, Wallet } from "lucide-react";
+import { ArrowRight, CalendarClock, FileUp, Map as MapIcon, Sparkles, Wallet } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { loadSnapshot } from "@/lib/finance";
+import { planSteps } from "@/lib/plan";
 import { cleanLabel } from "@/lib/clean";
 import { dateFr, fmtNum } from "@/lib/format";
 import type { Insight } from "@/lib/types";
@@ -126,6 +127,8 @@ export default async function Dashboard() {
       </section>
 
       <TresorerieSection s={s} />
+
+      <PlanCard s={s} />
 
       {/* Copilote */}
       <section className="card card-pad rise border-sage/20 bg-gradient-to-br from-sage/[0.06] via-panel/80 to-panel/80">
@@ -365,5 +368,30 @@ function Kpi({ label, value, hint }: { label: string; value: number; hint?: stri
       </p>
       {hint && <p className="mt-2 text-xs text-ink-mute">{hint}</p>}
     </div>
+  );
+}
+
+/** Étape en cours de « Mon plan », avec sa progression. */
+function PlanCard({ s }: { s: Parameters<typeof planSteps>[0] }) {
+  const steps = planSteps(s);
+  const i = steps.findIndex((x) => x.status === "en-cours");
+  const step = steps[i];
+  return (
+    <Link href="/plan" className="card card-pad rise flex flex-wrap items-center gap-4 transition hover:border-line-strong">
+      <span className="grid size-9 place-items-center rounded-xl bg-gold/15">
+        <MapIcon className="size-4 text-gold" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="eyebrow">Mon plan · {step ? `étape ${i + 1} sur ${steps.length}` : "tout est fait"}</p>
+        <p className="font-medium">{step ? step.title : "Toutes les étapes sont faites"}</p>
+        {step && <p className="truncate text-xs text-ink-mute">{step.detail}</p>}
+      </div>
+      {step && (
+        <div className="w-full sm:w-40">
+          <Progress value={step.progress} tone={step.progress >= 0.8 ? "sage" : step.progress >= 0.4 ? "gold" : "coral"} />
+        </div>
+      )}
+      <ArrowRight className="size-4 text-ink-mute" />
+    </Link>
   );
 }

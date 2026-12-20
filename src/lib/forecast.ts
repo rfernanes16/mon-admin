@@ -1,4 +1,5 @@
 import type { Snapshot } from "./finance";
+import { cushion } from "./cushion";
 import { merchantKey, cleanLabel } from "./clean";
 import { FREQUENCY_PER_YEAR, fmtNum, isoDate } from "./format";
 import type { ExpectedIncome } from "./types";
@@ -203,7 +204,7 @@ export function computeDecisions(s: Snapshot, f: Forecast): Decision[] {
   const fmt = (n: number) => `${Math.round(n).toLocaleString("en-US").replace(/,/g, "'")} CHF`;
   const now = new Date();
   const month = now.getMonth() + 1;
-  const buffer = Math.max(500, s.totals.avgMonthlyExpense * 0.25);
+  const buffer = cushion(s).floor;
   const target = (s.profile?.emergency_fund_months ?? 6) * s.totals.avgMonthlyExpense;
 
   if (f.low.balance < buffer) {

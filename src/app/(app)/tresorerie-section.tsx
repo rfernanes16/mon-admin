@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, CircleHelp, Plus } from "lucide-react";
 import type { Snapshot } from "@/lib/finance";
 import { buildForecast, computeDecisions, incomeOccurrences } from "@/lib/forecast";
+import { cushion } from "@/lib/cushion";
 import { dateFr, fmtNum } from "@/lib/format";
 import type { ExpectedIncome } from "@/lib/types";
 import { Amount } from "@/components/ui";
@@ -62,7 +63,7 @@ function IncomeForm({ e }: { e?: ExpectedIncome }) {
 export function TresorerieSection({ s }: { s: Snapshot }) {
   const fc = buildForecast(s, 90);
   const decisions = computeDecisions(s, fc);
-  const buffer = Math.max(500, s.totals.avgMonthlyExpense * 0.25);
+  const cu = cushion(s);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const in90 = new Date(today.getTime() + 90 * 86_400_000);
@@ -94,13 +95,14 @@ export function TresorerieSection({ s }: { s: Snapshot }) {
           </div>
           <div className="flex gap-6 text-right">
             <Stat label="Fin du mois" value={fc.endOfMonth} />
-            <Stat label={`Point bas · ${dateFr(fc.low.date, { day: "numeric", month: "short" })}`} value={fc.low.balance} warn={fc.low.balance < buffer} />
+            <Stat label={`Point bas · ${dateFr(fc.low.date, { day: "numeric", month: "short" })}`} value={fc.low.balance} warn={fc.low.balance < cu.floor} />
             <Stat label="Dans 90 jours" value={fc.end} />
           </div>
         </div>
-        <ForecastChart data={fc.points} buffer={buffer} />
+        <ForecastChart data={fc.points} buffer={cu.target} />
         <p className="mt-1 text-[11px] text-ink-mute">
-          Ligne dorée : coussin minimal ({fmtNum(buffer)} CHF). Dépenses courantes estimées à {fmtNum(fc.dailyVariable * 30)} CHF/mois.
+          Ligne dorée : objectif d&apos;un mois de dépenses de côté ({fmtNum(cu.target)} CHF) · tu en as {Math.round(cu.progress * 100)} %. Dépenses courantes estimées à{" "}
+          {fmtNum(fc.dailyVariable * 30)} CHF/mois.
         </p>
 
         <div className="mt-5 grid gap-6 border-t border-line pt-5 md:grid-cols-2">

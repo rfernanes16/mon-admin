@@ -1,4 +1,5 @@
 import type { Snapshot } from "./finance";
+import { cushion } from "./cushion";
 import type { Forecast } from "./forecast";
 import { debtViews, type DebtView } from "./credit";
 import { isoDate } from "./format";
@@ -184,7 +185,7 @@ export type PaymentAdvice = {
 };
 
 export function paymentAdvice(s: Snapshot, f: Forecast): PaymentAdvice[] {
-  const buffer = Math.max(500, s.totals.avgMonthlyExpense * 0.25);
+  const buffer = cushion(s).floor;
   const today = isoDate(new Date());
   const bal = new Map(f.points.map((p) => [p.date, p.balance]));
   const items: { id: string; title: string; amount: number; due: string; tax: boolean }[] = [];

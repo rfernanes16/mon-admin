@@ -1,4 +1,5 @@
 import type { Snapshot } from "./finance";
+import { cushion } from "./cushion";
 import type { Forecast } from "./forecast";
 import { debtViews, type DebtView } from "./credit";
 import { isoDate } from "./format";
@@ -6,12 +7,15 @@ import { isoDate } from "./format";
 // ---------------------------------------------------------------------------
 // Stratégie de désendettement (simulation mois par mois)
 // ---------------------------------------------------------------------------
-export type PayoffDebt = { id: string; name: string; balance: number; rate: number; minPayment: number };
+/** prepayable : seule une carte de crédit se rembourse plus vite ; crédits, leasing et plans de paiement suivent leur contrat. */
+export type PayoffDebt = { id: string; name: string; balance: number; rate: number; minPayment: number; prepayable: boolean; oneOff?: boolean };
 export type PayoffResult = {
   months: number; // jusqu'à zéro dette (600 = jamais)
+  cardsMonths: number; // jusqu'à zéro sur les cartes (0 = aucune carte)
   totalInterest: number;
   order: { id: string; name: string; paidOffMonth: number }[];
-  timeline: { month: number; total: number }[];
+  freed: { month: number; name: string; amount: number }[]; // mensualité qui se libère à la fin d'un crédit
+  timeline: { month: number; total: number; cards: number }[];
 };
 
 /** Dettes à rembourser : hors hypothèque, cartes payées en totalité exclues. */
@@ -23,6 +27,8 @@ export function payoffDebts(views: DebtView[]): PayoffDebt[] {
       name: v.name,
       balance: v.effectiveBalance,
       rate: v.interest_rate ?? 0,
+      prepayable: v.kind === "carte_credit",
+      oneOff: v.kind !== "carte_credit" && !(v.installment && v.frequency !== "unique"), // facture payée en une fois
       minPayment:
         v.kind === "carte_credit"
           ? v.nextPaymentChf || Math.max(50, v.effectiveBalance * 0.03)
@@ -32,13 +38,21 @@ export function payoffDebts(views: DebtView[]): PayoffDebt[] {
     }));
 }
 
+/**
+ * Simulation mois par mois. Les crédits payent exactement leur mensualité jusqu'à zéro.
+ * Les cartes reçoivent leur minimum, le montant en plus et les minimums des cartes déjà soldées.
+ */
 export function simulatePayoff(debts: PayoffDebt[], extra: number, method: "avalanche" | "boule-de-neige"): PayoffResult {
   const ds = debts.map((d) => ({ ...d }));
+  const cards = ds.filter((d) => d.prepayable);
   const order: PayoffResult["order"] = [];
-  const timeline: PayoffResult["timeline"] = [{ month: 0, total: Math.round(ds.reduce((t, d) => t + d.balance, 0)) }];
+  const freed: PayoffResult["freed"] = [];
+  const sum = (list: typeof ds) => Math.round(list.reduce((t, d) => t + Math.max(0, d.balance), 0));
+  const timeline: PayoffResult["timeline"] = [{ month: 0, total: sum(ds), cards: sum(cards) }];
   let totalInterest = 0;
   let month = 0;
-  const budget = ds.reduce((t, d) => t + d.minPayment, 0) + extra; // les mensualités libérées sont réinjectées
+  let cardsMonths = 0;
+  const cardBudget = cards.reduce((t, d) => t + d.minPayment, 0) + (cards.length ? extra : 0);
   while (ds.some((d) => d.balance > 0.01) && month < 600) {
     month++;
     for (const d of ds) {
@@ -47,14 +61,15 @@ export function simulatePayoff(debts: PayoffDebt[], extra: number, method: "aval
       d.balance += i;
       totalInterest += i;
     }
-    let left = budget;
-    for (const d of ds) {
+    for (const d of ds) if (!d.prepayable && d.balance > 0) d.balance -= Math.min(d.balance, d.minPayment);
+    let left = cardBudget;
+    for (const d of cards) {
       if (d.balance <= 0) continue;
       const p = Math.min(d.balance, d.minPayment, left);
       d.balance -= p;
       left -= p;
     }
-    const targets = ds
+    const targets = cards
       .filter((d) => d.balance > 0.01)
       .sort((a, b) => (method === "avalanche" ? b.rate - a.rate || a.balance - b.balance : a.balance - b.balance || b.rate - a.rate));
     for (const d of targets) {
@@ -67,11 +82,14 @@ export function simulatePayoff(debts: PayoffDebt[], extra: number, method: "aval
       if (d.balance <= 0.01 && !order.find((o) => o.id === d.id)) {
         d.balance = 0;
         order.push({ id: d.id, name: d.name, paidOffMonth: month });
+        if (!d.prepayable && !d.oneOff) freed.push({ month, name: d.name, amount: Math.round(d.minPayment * 100) / 100 });
       }
     }
-    timeline.push({ month, total: Math.round(ds.reduce((t, d) => t + d.balance, 0)) });
+    if (cards.length && !cardsMonths && cards.every((d) => d.balance <= 0)) cardsMonths = month;
+    timeline.push({ month, total: sum(ds), cards: sum(cards) });
   }
-  return { months: month, totalInterest, order, timeline };
+  if (cards.length && !cardsMonths) cardsMonths = month;
+  return { months: month, cardsMonths, totalInterest, order, freed, timeline };
 }
 
 export const addMonthsIso = (m: number) => {
@@ -168,7 +186,7 @@ export type PaymentAdvice = {
 };
 
 export function paymentAdvice(s: Snapshot, f: Forecast): PaymentAdvice[] {
-  const buffer = Math.max(500, s.totals.avgMonthlyExpense * 0.25);
+  const buffer = cushion(s).floor;
   const today = isoDate(new Date());
   const bal = new Map(f.points.map((p) => [p.date, p.balance]));
   const items: { id: string; title: string; amount: number; due: string; tax: boolean }[] = [];

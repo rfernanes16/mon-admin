@@ -29,6 +29,9 @@ export default async function Dashboard() {
     .limit(12);
   const insights = (insightsData ?? []) as Insight[];
   const bilan = insights.find((i) => i.kind === "bilan");
+  // D'abord un mois de côté, puis l'objectif long terme du profil
+  const longGoal = s.profile?.emergency_fund_months ?? 6;
+  const goalMonths = (s.totals.emergencyMonths ?? 0) >= 1 ? longGoal : 1;
   const alerts = insights.filter((i) => i.kind !== "bilan" && !i.read_at).slice(0, 4);
 
   const name = s.profile?.display_name;
@@ -117,12 +120,11 @@ export default async function Dashboard() {
             <span className="ml-1.5 text-base text-ink-mute">mois</span>
           </p>
           <div className="mt-3">
-            <Progress
-              value={(t.emergencyMonths ?? 0) / (s.profile?.emergency_fund_months ?? 6)}
-              tone={(t.emergencyMonths ?? 0) >= (s.profile?.emergency_fund_months ?? 6) ? "sage" : "gold"}
-            />
+            <Progress value={(t.emergencyMonths ?? 0) / goalMonths} tone={(t.emergencyMonths ?? 0) >= goalMonths ? "sage" : "gold"} />
           </div>
-          <p className="mt-2 text-xs text-ink-mute">Objectif : {s.profile?.emergency_fund_months ?? 6} mois de dépenses</p>
+          <p className="mt-2 text-xs text-ink-mute">
+            {goalMonths === 1 ? `Premier objectif : 1 mois de dépenses, puis ${longGoal} mois` : `Premier mois atteint · objectif ${longGoal} mois`}
+          </p>
         </div>
       </section>
 

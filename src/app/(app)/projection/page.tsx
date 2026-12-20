@@ -3,9 +3,10 @@ import clsx from "clsx";
 import { requireUser } from "@/lib/supabase/server";
 import { loadSnapshot } from "@/lib/finance";
 import { buildForecast, type Flow } from "@/lib/forecast";
+import { cushion } from "@/lib/cushion";
 import { applyWhatIf, groupByWeek, HORIZONS, monthlyBreakdown, parseHorizon, parseWhatIf, type MonthRow } from "@/lib/projection";
 import { dateFr, fmtNum } from "@/lib/format";
-import { Amount, Empty, PageHeader } from "@/components/ui";
+import { Amount, Empty, PageHeader, Progress } from "@/components/ui";
 import { ForecastChart } from "@/components/charts";
 import { WhatIfForm } from "./what-if";
 
@@ -43,7 +44,8 @@ export default async function ProjectionPage({ searchParams }: { searchParams: P
   const fc = isSim ? buildForecast(simulated, h) : base;
   const rows = monthlyBreakdown(fc);
   const weeks = groupByWeek(fc.flows);
-  const buffer = Math.max(500, s.totals.avgMonthlyExpense * 0.25);
+  const cu = cushion(s);
+  const buffer = cu.floor;
   const keep = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (k !== "h" && typeof v === "string" && v ? [[k, v]] : [])));
   const hrefFor = (n: number) => `/projection?${new URLSearchParams([["h", String(n)], ...keep]).toString()}`;
   const simLabel = [
@@ -75,7 +77,7 @@ export default async function ProjectionPage({ searchParams }: { searchParams: P
             <p className="eyebrow">Liquidités prévues · {h} jours</p>
             <p className="mt-1 text-sm text-ink-mute">
               Départ : {fmtNum(fc.start)} CHF · revenus {fc.incomeSource === "declare" ? "déclarés" : fc.incomeSource === "detecte" ? "détectés (à confirmer)" : "inconnus"} · dépenses courantes ≈{" "}
-              {fmtNum(fc.dailyVariable * 30)} CHF/mois
+              {fmtNum(fc.dailyVariable * 30)} CHF/mois {fc.variableSource === "budgets" ? "(tes budgets variables)" : "(moyenne des derniers mois)"}
             </p>
           </div>
           <div className="flex flex-wrap gap-6 text-right">
@@ -84,8 +86,15 @@ export default async function ProjectionPage({ searchParams }: { searchParams: P
             <Stat label={`Dans ${h} jours`} value={fc.end} />
           </div>
         </div>
-        <ForecastChart data={fc.points} buffer={buffer} />
-        <p className="mt-1 text-[11px] text-ink-mute">Ligne dorée : coussin minimal ({fmtNum(buffer)} CHF).</p>
+        <ForecastChart data={fc.points} buffer={cu.target} />
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-ink-mute">
+          <span>Ligne dorée : objectif d&apos;un mois de dépenses de côté ({fmtNum(cu.target)} CHF)</span>
+          <span className="w-32">
+            <Progress value={cu.progress} tone={cu.progress >= 1 ? "sage" : "gold"} />
+          </span>
+          <span className="num text-ink-soft">{cu.progress >= 1 ? "atteint" : `${Math.round(cu.progress * 100)} %`}</span>
+          <span>· en rouge sous {fmtNum(cu.floor)} CHF</span>
+        </div>
       </section>
 
       <section className="card rise overflow-x-auto">

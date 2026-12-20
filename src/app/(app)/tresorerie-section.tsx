@@ -2,7 +2,8 @@ import Link from "next/link";
 import { ArrowRight, CircleHelp, Plus } from "lucide-react";
 import type { Snapshot } from "@/lib/finance";
 import { buildForecast, computeDecisions, incomeOccurrences } from "@/lib/forecast";
-import { dateFr, fmtNum } from "@/lib/format";
+import { cushion } from "@/lib/cushion";
+import { dateFr, fmtNum, isoDate } from "@/lib/format";
 import type { ExpectedIncome } from "@/lib/types";
 import { Amount } from "@/components/ui";
 import { ForecastChart } from "@/components/charts";
@@ -18,10 +19,11 @@ const RECURRENCE: Record<ExpectedIncome["recurrence"], string> = {
 };
 const CERTAINTY: Record<ExpectedIncome["certainty"], string> = { sur: "Sûr", probable: "Probable", incertain: "Incertain" };
 
-function IncomeForm({ e }: { e?: ExpectedIncome }) {
+function IncomeForm({ e: existing, defaults }: { e?: ExpectedIncome; defaults?: Partial<ExpectedIncome> }) {
+  const e = existing ?? (defaults as ExpectedIncome | undefined);
   return (
     <>
-      {e && <input type="hidden" name="id" value={e.id} />}
+      {existing && <input type="hidden" name="id" value={existing.id} />}
       <Field label="Libellé">
         <input name="label" className="input" defaultValue={e?.label} placeholder="Ex. Salaire, 13e salaire, bonus, remboursement d'impôt" required />
       </Field>
@@ -59,10 +61,21 @@ function IncomeForm({ e }: { e?: ExpectedIncome }) {
   );
 }
 
+/** Prochaine date (après aujourd'hui) tombant le jour `day` du mois. */
+function nextDay(day: number) {
+  const now = new Date();
+  for (let m = 0; m < 2; m++) {
+    const last = new Date(now.getFullYear(), now.getMonth() + m + 1, 0).getDate();
+    const d = new Date(now.getFullYear(), now.getMonth() + m, Math.min(day, last));
+    if (d > now) return isoDate(d);
+  }
+  return isoDate(new Date(now.getFullYear(), now.getMonth() + 1, Math.min(day, 28)));
+}
+
 export function TresorerieSection({ s }: { s: Snapshot }) {
   const fc = buildForecast(s, 90);
   const decisions = computeDecisions(s, fc);
-  const buffer = Math.max(500, s.totals.avgMonthlyExpense * 0.25);
+  const cu = cushion(s);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const in90 = new Date(today.getTime() + 90 * 86_400_000);
@@ -94,13 +107,14 @@ export function TresorerieSection({ s }: { s: Snapshot }) {
           </div>
           <div className="flex gap-6 text-right">
             <Stat label="Fin du mois" value={fc.endOfMonth} />
-            <Stat label={`Point bas · ${dateFr(fc.low.date, { day: "numeric", month: "short" })}`} value={fc.low.balance} warn={fc.low.balance < buffer} />
+            <Stat label={`Point bas · ${dateFr(fc.low.date, { day: "numeric", month: "short" })}`} value={fc.low.balance} warn={fc.low.balance < cu.floor} />
             <Stat label="Dans 90 jours" value={fc.end} />
           </div>
         </div>
-        <ForecastChart data={fc.points} buffer={buffer} />
+        <ForecastChart data={fc.points} buffer={cu.target} />
         <p className="mt-1 text-[11px] text-ink-mute">
-          Ligne dorée : coussin minimal ({fmtNum(buffer)} CHF). Dépenses courantes estimées à {fmtNum(fc.dailyVariable * 30)} CHF/mois.
+          Ligne dorée : objectif d&apos;un mois de dépenses de côté ({fmtNum(cu.target)} CHF) · tu en as {Math.round(cu.progress * 100)} %. Dépenses courantes estimées à{" "}
+          {fmtNum(fc.dailyVariable * 30)} CHF/mois.
         </p>
 
         <div className="mt-5 grid gap-6 border-t border-line pt-5 md:grid-cols-2">
@@ -120,6 +134,22 @@ export function TresorerieSection({ s }: { s: Snapshot }) {
                 <IncomeForm />
               </FormModal>
             </div>
+            {fc.detectedIncomes.length > 0 && (
+              <ul className="mb-2 space-y-1.5">
+                {fc.detectedIncomes.map((r) => (
+                  <li key={r.key} className="flex items-center gap-3 rounded-xl border border-dashed border-gold/40 bg-gold/[0.04] px-3 py-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm">{r.label}</span>
+                      <span className="block text-xs text-ink-mute">Repéré sur tes relevés, vers le {r.day} de chaque mois</span>
+                    </span>
+                    <Amount value={r.amount} sign className="text-sm text-sage" />
+                    <FormModal title="Enregistrer comme revenu prévu" action={saveExpectedIncome} triggerClassName="text-xs text-sage hover:underline" trigger="Enregistrer">
+                      <IncomeForm defaults={{ label: r.label, amount: r.amount, expected_date: nextDay(r.day), recurrence: "mensuel", certainty: "sur" }} />
+                    </FormModal>
+                  </li>
+                ))}
+              </ul>
+            )}
             {incomes.length ? (
               <ul className="space-y-1">
                 {incomes.map(({ e, next }) => (

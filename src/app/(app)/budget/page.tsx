@@ -9,6 +9,8 @@ import { Field, FormModal } from "@/components/modal";
 import { BudgetInput } from "./budget-input";
 import { SuggestBudgets } from "./suggest-budgets";
 import { AccountSelect } from "./account-select";
+import { FixedToggle } from "./fixed-toggle";
+import { isFixedCategory, spendingSplit } from "@/lib/spending";
 import { markTransferDone, saveAutoTransfer, undoTransfer } from "../actions";
 
 export const metadata = { title: "Budget" };
@@ -46,6 +48,7 @@ export default async function BudgetPage() {
   const daysLeft = daysInMonth - today.getDate();
   const leftToSpend = spendable - totalSpent;
   const plan = envelopePlan(s);
+  const split = spendingSplit(s);
   const accountsLite = s.accounts.filter((a) => a.kind !== "investissement" && a.kind !== "3a").map((a) => ({ id: a.id, name: a.name }));
 
   return (
@@ -53,6 +56,63 @@ export default async function BudgetPage() {
       <PageHeader eyebrow={today.toLocaleDateString("fr-CH", { month: "long", year: "numeric" })} title="Budget">
         {suggestions.length > 0 && <SuggestBudgets suggestions={suggestions} />}
       </PageHeader>
+
+      {/* Fixes et variables */}
+      <section className="mb-6 grid gap-4 md:grid-cols-[1fr_1.4fr]">
+        <div className="card card-pad rise">
+          <p className="eyebrow">Dépenses fixes · prévues d&apos;avance</p>
+          <p className="display num mt-2 text-3xl">{fmtNum(split.fixed.planned)}</p>
+          <p className="text-xs text-ink-mute">CHF ce mois · loyer, assurances, abonnements, mensualités</p>
+          <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <p className="text-xs text-ink-mute">Déjà payé</p>
+              <p className="num">{fmtNum(split.fixed.paid)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-ink-mute">Encore à venir</p>
+              <p className="num">{fmtNum(split.fixed.toCome)}</p>
+            </div>
+          </div>
+        </div>
+        <div className="card card-pad rise">
+          <p className="eyebrow">Dépenses variables · reste à dépenser</p>
+          {split.variable.budget > 0 ? (
+            <>
+              <p className={`display num mt-2 text-4xl ${split.variable.left < 0 ? "text-coral" : "text-sage"}`}>
+                {split.variable.left < 0 ? `+${fmtNum(-split.variable.left)}` : fmtNum(split.variable.left)}
+              </p>
+              <p className="text-xs text-ink-mute">
+                {split.variable.left < 0
+                  ? "CHF de dépassement sur tes budgets variables"
+                  : `CHF sur ${fmtNum(split.variable.budget)} · soit ${fmtNum(split.variable.perDay)} CHF/jour pendant ${split.daysLeft} j`}
+              </p>
+              <div className="mt-3">
+                <Progress
+                  value={split.variable.spent / split.variable.budget}
+                  tone={split.variable.left < 0 ? "coral" : split.variable.spent > split.variable.budget * split.monthProgress * 1.15 ? "gold" : "sage"}
+                />
+              </div>
+              {split.variable.rows.some((r) => r.status === "depasse" || r.status === "rythme") && (
+                <ul className="mt-3 space-y-1 text-xs">
+                  {split.variable.rows
+                    .filter((r) => r.status === "depasse" || r.status === "rythme")
+                    .map((r) => (
+                      <li key={r.id} className={r.status === "depasse" ? "text-coral" : "text-gold"}>
+                        {r.name} :{" "}
+                        {r.status === "depasse" ? `dépassé de ${fmtNum(-(r.left ?? 0))} CHF` : `${fmtNum(r.spent)} sur ${fmtNum(r.budget ?? 0)}, plus vite que le mois`}
+                      </li>
+                    ))}
+                </ul>
+              )}
+              {split.variable.unbudgetedSpent > 0 && (
+                <p className="mt-2 text-xs text-ink-mute">+ {fmtNum(split.variable.unbudgetedSpent)} CHF dans des catégories variables sans budget.</p>
+              )}
+            </>
+          ) : (
+            <p className="mt-2 text-sm text-ink-mute">Fixe un budget sur tes catégories variables (courses, sorties…) : je te dirai combien il te reste à dépenser et te préviendrai si tu vas trop vite.</p>
+          )}
+        </div>
+      </section>
 
       {/* Vue d'ensemble */}
       <section className="card card-pad rise mb-6">
@@ -119,7 +179,10 @@ export default async function BudgetPage() {
                       <Dot color={c.color} />
                       <p className="truncate font-medium">{c.name}</p>
                     </div>
-                    <BudgetInput id={c.id} value={budget} suggestion={null} compact />
+                    <div className="flex items-center gap-1.5">
+                      <FixedToggle id={c.id} fixed={isFixedCategory(c)} />
+                      <BudgetInput id={c.id} value={budget} suggestion={null} compact />
+                    </div>
                   </div>
                   {accountsLite.length > 1 && <AccountSelect id={c.id} value={c.account_id ?? null} accounts={accountsLite} />}
                   <div>
@@ -169,7 +232,8 @@ export default async function BudgetPage() {
                 <span className="text-xs">moy. </span>
                 <span className="num">{fmtNum(avg3)}</span>
               </span>
-              <div className="flex justify-end">
+              <div className="flex items-center justify-end gap-1.5">
+                <FixedToggle id={c.id} fixed={isFixedCategory(c)} />
                 <BudgetInput id={c.id} value={null} suggestion={avg3 > 0 ? Math.ceil(avg3 / 10) * 10 : null} />
               </div>
             </div>

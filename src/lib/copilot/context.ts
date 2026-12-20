@@ -2,7 +2,7 @@ import type { Snapshot } from "../finance";
 import { FREQUENCY_PER_YEAR, fmtNum } from "../format";
 import { SWISS_KNOWLEDGE } from "./swiss";
 import { buildForecast, computeDecisions } from "../forecast";
-import { computeRatios, paymentAdvice, payoffDebts, simulatePayoff } from "../strategy";
+import { cardPlan, computeRatios, paymentAdvice, payoffDebts, simulatePayoff } from "../strategy";
 import { analyzeAccountCosts, debtTotals, debtViews, DEBT_KINDS, FEE_LABELS, type FeeKind } from "../credit";
 import { envelopePlan } from "../envelopes";
 
@@ -152,6 +152,11 @@ export function snapshotToContext(s: Snapshot, memory: string[]): string {
       `Crédits et plans de paiement : selon contrat, jamais remboursés plus tôt (choix de l'utilisateur). Seules les cartes s'accélèrent. Au minimum : ${!b.cardsMonths ? "aucune carte à rembourser" : b.cardsMonths >= 600 ? "cartes jamais à zéro à ce rythme" : `cartes à zéro dans ${b.cardsMonths} mois`}, ${b.months >= 600 ? "dettes jamais terminées à ce rythme" : `toutes les dettes terminées dans ${b.months} mois`}, ${f(b.totalInterest)} d'intérêts.`,
     );
     for (const x of b.freed) lines.push(`- Dans ${x.month} mois, fin de ${x.name} : ${f(x.amount)}/mois libérés.`);
+    const cp = cardPlan(s);
+    if (cp) {
+      lines.push(`Plan des cartes enregistré : +${f(cp.extra)}/mois en plus du minimum, cartes à zéro dans ${cp.cardsMonths} mois. À payer à la prochaine échéance de chaque carte :`);
+      for (const [id, list] of cp.byCard) if (list.length) lines.push(`- ${pd.find((d) => d.id === id)?.name ?? id} : ${f(list[0])}`);
+    }
   }
   const adv = paymentAdvice(s, fc);
   if (adv.length) {

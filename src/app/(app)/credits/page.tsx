@@ -11,7 +11,7 @@ import type { AccountBalance, Debt, DocumentRow } from "@/lib/types";
 import { Amount, Empty, PageHeader, Progress } from "@/components/ui";
 import { Field, FormModal } from "@/components/modal";
 import { DeleteButton } from "@/components/delete-button";
-import { closeDebt, deleteDebt, payInstallment, saveDebt } from "../actions";
+import { closeDebt, deleteAccount, deleteDebt, linkCardAccount, payInstallment, saveDebt } from "../actions";
 
 export const metadata = { title: "Crédits & cartes" };
 
@@ -196,6 +196,8 @@ export default async function CreditsPage() {
   const costByAccount = new Map(costs.map((c) => [c.accountId, c]));
   // Comptes « carte » sans fiche : on propose de la compléter
   const cardAccountsWithoutDebt = costs.filter((c) => c.isCard && !c.debt);
+  // Fiches de cartes sans compte : on peut les lier à un de ces comptes
+  const unlinkedCards = cardViews.filter((v) => !v.account_id);
   const loans = views.filter((v) => v.kind !== "carte_credit");
   const fees12 = costs.reduce((t, c) => t + c.feesTotal, 0);
   const allFees = costs.flatMap((c) => c.feeTx.map((t) => ({ t, account: c.name }))).sort((a, b) => b.t.date.localeCompare(a.t.date));
@@ -261,7 +263,7 @@ export default async function CreditsPage() {
               <CardPanel key={v.id} v={v} cost={v.account_id ? costByAccount.get(v.account_id) : undefined} formProps={formProps} />
             ))}
             {cardAccountsWithoutDebt.map((c) => (
-              <CardCost key={c.accountId} c={c} account={s.accounts.find((a) => a.id === c.accountId)!} formProps={formProps} />
+              <CardCost key={c.accountId} c={c} account={s.accounts.find((a) => a.id === c.accountId)!} fiches={unlinkedCards} formProps={formProps} />
             ))}
           </div>
         ) : (
@@ -586,8 +588,12 @@ function LoanCard({ v, formProps }: { v: DebtView; formProps: FormProps }) {
 }
 
 /** Compte « carte » avec relevés importés mais sans fiche : frais détectés et invitation à compléter */
-function CardCost({ c, account, formProps }: { c: AccountCost; account: AccountBalance; formProps: FormProps }) {
+function CardCost({ c, account, fiches, formProps }: { c: AccountCost; account: AccountBalance; fiches: DebtView[]; formProps: FormProps }) {
   const used = Math.max(0, -account.balance);
+  // Fiche du même nom en premier (ex. compte « ONE Cumulus » ↔ fiche « One Cumulus »)
+  const key = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const sorted = [...fiches].sort((a, b) => Number(key(b.name) === key(account.name)) - Number(key(a.name) === key(account.name)));
+  const match = sorted.find((f) => key(f.name) === key(account.name));
   const feeEntries = (Object.entries(c.fees) as [FeeKind, number][]).filter(([, v]) => v > 0);
   return (
     <div className="card card-pad flex flex-col">
@@ -598,7 +604,9 @@ function CardCost({ c, account, formProps }: { c: AccountCost; account: AccountB
           </span>
           <div>
             <p className="font-medium">{c.name}</p>
-            <p className="text-xs text-gold">Fiche à compléter (limite, taux, minimum)</p>
+            <p className="text-xs text-gold">
+              {match ? `La fiche « ${match.name} » existe : lie-la à ce compte` : "Fiche à compléter (limite, taux, minimum)"}
+            </p>
           </div>
         </div>
         <div className="text-right">
@@ -623,7 +631,26 @@ function CardCost({ c, account, formProps }: { c: AccountCost; account: AccountB
         {c.foreignCount > 0 && <Row label="Paiements en devises">{c.foreignCount}</Row>}
       </dl>
       <div className="mt-auto flex flex-wrap items-center gap-3 border-t border-line pt-3 text-xs">
-        <FormModal title="Fiche de la carte" action={saveDebt} triggerClassName="text-sage hover:underline" trigger="Compléter la fiche">
+        {sorted.length > 0 && (
+          <form action={linkCardAccount} className="flex items-center gap-2">
+            <input type="hidden" name="account_id" value={account.id} />
+            {sorted.length === 1 ? (
+              <input type="hidden" name="debt_id" value={sorted[0].id} />
+            ) : (
+              <select name="debt_id" defaultValue={sorted[0].id} aria-label="Fiche à lier" className="rounded-md border border-line bg-bg-soft px-1.5 py-0.5 text-xs text-ink-soft">
+                {sorted.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button className="rounded-lg border border-sage/40 px-2.5 py-1 text-sage hover:bg-sage/10" title="La fiche garde son solde et sa règle du minimum ; les frais des relevés de ce compte s'y ajoutent">
+              {sorted.length === 1 ? `Lier à la fiche ${sorted[0].name}` : "Lier à la fiche"}
+            </button>
+          </form>
+        )}
+        <FormModal title="Fiche de la carte" action={saveDebt} triggerClassName={sorted.length ? "text-ink-mute hover:text-ink" : "text-sage hover:underline"} trigger={sorted.length ? "Nouvelle fiche" : "Compléter la fiche"}>
           <CardForm d={{ name: account.name, lender: account.institution, account_id: account.id, currency: account.currency, installments_paid: 0 }} {...formProps} />
         </FormModal>
         <Link
@@ -634,6 +661,7 @@ function CardCost({ c, account, formProps }: { c: AccountCost; account: AccountB
         >
           <Sparkles className="size-3.5" /> Comparer les cartes
         </Link>
+        <DeleteButton action={deleteAccount} id={account.id} label="Supprimer le compte" warning={`Le compte ${account.name} et toutes ses opérations ?`} confirmLabel="Tout supprimer" />
       </div>
     </div>
   );

@@ -630,6 +630,17 @@ export async function closeDebt(formData: FormData) {
   done("/credits");
 }
 
+/** Relie une fiche de carte existante à un compte « carte » (relevés importés). */
+export async function linkCardAccount(formData: FormData) {
+  const { supabase } = await requireUser();
+  const debtId = str(formData, "debt_id");
+  const accountId = str(formData, "account_id");
+  if (!debtId || !accountId) throw new Error("Choisis la fiche à lier");
+  const { error } = await supabase.from("debts").update({ account_id: accountId }).eq("id", debtId);
+  if (error) throw new Error(error.message);
+  done("/credits", "/pilotage", "/copilote");
+}
+
 export async function deleteDebt(formData: FormData) {
   const { supabase } = await requireUser();
   const { error } = await supabase.from("debts").delete().eq("id", str(formData, "id")!);

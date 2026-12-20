@@ -352,7 +352,7 @@ export async function saveContract(formData: FormData) {
     ? await supabase.from("contracts").update(row).eq("id", id)
     : await supabase.from("contracts").insert(row);
   if (error) throw new Error(error.message);
-  done("/administratif");
+  done("/administratif", "/abonnements", "/projection");
 }
 
 /** Contrat terminé : il disparaît des listes mais reste dans la base. */

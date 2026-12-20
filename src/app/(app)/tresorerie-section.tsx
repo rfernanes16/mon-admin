@@ -82,7 +82,12 @@ export function TresorerieSection({ s }: { s: Snapshot }) {
       <div className="card card-pad rise">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="eyebrow">Trésorerie prévisionnelle · 90 jours</p>
+            <p className="eyebrow">
+              Trésorerie prévisionnelle · 90 jours ·{" "}
+              <Link href="/projection" className="normal-case tracking-normal text-sage hover:underline">
+                Voir la projection détaillée
+              </Link>
+            </p>
             <p className="mt-1 text-sm text-ink-mute">
               Liquidités prévues avec tes revenus {fc.incomeSource === "declare" ? "déclarés" : fc.incomeSource === "detecte" ? "détectés (à confirmer)" : "(aucun connu)"}, tes fixes et tes dépenses courantes
             </p>

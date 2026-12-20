@@ -23,7 +23,7 @@ export function incomeOccurrences(e: ExpectedIncome, from: Date, to: Date): stri
   return out;
 }
 
-export type Flow = { date: string; label: string; amount: number; source: "recurrent" | "contrat" | "echeance" | "facture" | "revenu" | "credit"; uncertain?: boolean };
+export type Flow = { date: string; label: string; amount: number; source: "recurrent" | "contrat" | "echeance" | "impot" | "facture" | "revenu" | "credit"; uncertain?: boolean };
 export type Forecast = {
   horizonDays: number;
   start: number;
@@ -139,7 +139,7 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
   for (const d of s.deadlines) {
     if (d.amount && !d.done) {
       const dd = d.due_date < isoDate(today) ? isoDate(new Date(today.getTime() + 86_400_000)) : d.due_date;
-      if (new Date(dd) <= end) flows.push({ date: dd, label: d.title, amount: -Number(d.amount), source: "echeance" });
+      if (new Date(dd) <= end) flows.push({ date: dd, label: d.title, amount: -Number(d.amount), source: d.kind === "impot" ? "impot" : "echeance" });
     }
   }
   for (const doc of s.documents) {

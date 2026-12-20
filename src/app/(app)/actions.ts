@@ -577,13 +577,13 @@ export async function saveExpectedIncome(formData: FormData) {
     ? await supabase.from("expected_incomes").update(row).eq("id", id)
     : await supabase.from("expected_incomes").insert(row);
   if (error) throw new Error(error.message);
-  done("/copilote");
+  done("/copilote", "/projection", "/plan");
 }
 
 export async function deleteExpectedIncome(formData: FormData) {
   const { supabase } = await requireUser();
   await supabase.from("expected_incomes").delete().eq("id", str(formData, "id")!);
-  done("/copilote");
+  done("/copilote", "/projection", "/plan");
 }
 
 // ---------------------------------------------------------------------------

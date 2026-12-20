@@ -3,7 +3,7 @@ import { ArrowRight, CircleHelp, Plus } from "lucide-react";
 import type { Snapshot } from "@/lib/finance";
 import { buildForecast, computeDecisions, incomeOccurrences } from "@/lib/forecast";
 import { cushion } from "@/lib/cushion";
-import { dateFr, fmtNum } from "@/lib/format";
+import { dateFr, fmtNum, isoDate } from "@/lib/format";
 import type { ExpectedIncome } from "@/lib/types";
 import { Amount } from "@/components/ui";
 import { ForecastChart } from "@/components/charts";
@@ -19,10 +19,11 @@ const RECURRENCE: Record<ExpectedIncome["recurrence"], string> = {
 };
 const CERTAINTY: Record<ExpectedIncome["certainty"], string> = { sur: "Sûr", probable: "Probable", incertain: "Incertain" };
 
-function IncomeForm({ e }: { e?: ExpectedIncome }) {
+function IncomeForm({ e: existing, defaults }: { e?: ExpectedIncome; defaults?: Partial<ExpectedIncome> }) {
+  const e = existing ?? (defaults as ExpectedIncome | undefined);
   return (
     <>
-      {e && <input type="hidden" name="id" value={e.id} />}
+      {existing && <input type="hidden" name="id" value={existing.id} />}
       <Field label="Libellé">
         <input name="label" className="input" defaultValue={e?.label} placeholder="Ex. Salaire, 13e salaire, bonus, remboursement d'impôt" required />
       </Field>
@@ -58,6 +59,17 @@ function IncomeForm({ e }: { e?: ExpectedIncome }) {
       </p>
     </>
   );
+}
+
+/** Prochaine date (après aujourd'hui) tombant le jour `day` du mois. */
+function nextDay(day: number) {
+  const now = new Date();
+  for (let m = 0; m < 2; m++) {
+    const last = new Date(now.getFullYear(), now.getMonth() + m + 1, 0).getDate();
+    const d = new Date(now.getFullYear(), now.getMonth() + m, Math.min(day, last));
+    if (d > now) return isoDate(d);
+  }
+  return isoDate(new Date(now.getFullYear(), now.getMonth() + 1, Math.min(day, 28)));
 }
 
 export function TresorerieSection({ s }: { s: Snapshot }) {
@@ -122,6 +134,22 @@ export function TresorerieSection({ s }: { s: Snapshot }) {
                 <IncomeForm />
               </FormModal>
             </div>
+            {fc.detectedIncomes.length > 0 && (
+              <ul className="mb-2 space-y-1.5">
+                {fc.detectedIncomes.map((r) => (
+                  <li key={r.key} className="flex items-center gap-3 rounded-xl border border-dashed border-gold/40 bg-gold/[0.04] px-3 py-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm">{r.label}</span>
+                      <span className="block text-xs text-ink-mute">Repéré sur tes relevés, vers le {r.day} de chaque mois</span>
+                    </span>
+                    <Amount value={r.amount} sign className="text-sm text-sage" />
+                    <FormModal title="Enregistrer comme revenu prévu" action={saveExpectedIncome} triggerClassName="text-xs text-sage hover:underline" trigger="Enregistrer">
+                      <IncomeForm defaults={{ label: r.label, amount: r.amount, expected_date: nextDay(r.day), recurrence: "mensuel", certainty: "sur" }} />
+                    </FormModal>
+                  </li>
+                ))}
+              </ul>
+            )}
             {incomes.length ? (
               <ul className="space-y-1">
                 {incomes.map(({ e, next }) => (

@@ -37,9 +37,19 @@ export type Forecast = {
   recurringIn: number; // par mois
   recurringOut: number; // par mois
   incomeSource: "declare" | "detecte" | "aucun";
+  detectedIncomes: Recurring[]; // entrées régulières repérées sur les relevés, pas encore déclarées
 };
 
-type Recurring = { key: string; label: string; amount: number; day: number };
+export type Recurring = { key: string; label: string; amount: number; day: number };
+
+// Les mois dans un libellé (« Salaire novembre ») changeraient la clé chaque mois
+const MONTH_NAMES =
+  /\b(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre|januar|februar|m[äa]rz|april|juni|juli|august|oktober|dezember)\b/gi;
+const median = (vals: number[]) => {
+  const v = [...vals].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
 
 /** Opérations mensuelles récurrentes : même marchand, au moins 3 des 4 derniers mois, montants proches. */
 export function detectRecurring(s: Snapshot): Recurring[] {
@@ -53,7 +63,7 @@ export function detectRecurring(s: Snapshot): Recurring[] {
     if (t.category_id && catKind.get(t.category_id) === "transfert") continue;
     const m = t.date.slice(0, 7);
     if (!months.has(m)) continue;
-    const key = `${merchantKey(t.description)}|${t.amount > 0 ? "+" : "-"}`;
+    const key = `${merchantKey(t.description.replace(MONTH_NAMES, " "))}|${t.amount > 0 ? "+" : "-"}`;
     const g = groups.get(key) ?? { label: cleanLabel(t.description), byMonth: new Map<string, number>(), days: [] as number[] };
     g.byMonth.set(m, (g.byMonth.get(m) ?? 0) + Number(t.amount));
     g.days.push(Number(t.date.slice(8, 10)));
@@ -63,10 +73,17 @@ export function detectRecurring(s: Snapshot): Recurring[] {
   for (const [key, g] of groups) {
     if (g.byMonth.size < 3) continue;
     const vals = [...g.byMonth.values()];
+    const day = Math.round(g.days.sort((a, b) => a - b)[Math.floor(g.days.length / 2)]);
+    if (key.endsWith("|+")) {
+      // Revenu : un 13e ou un rattrapage ne doit ni bloquer la détection ni gonfler le montant
+      const med = median(vals);
+      if (med < 10 || vals.filter((v) => Math.abs(v - med) <= med * 0.25).length < 3) continue;
+      out.push({ key, label: g.label, amount: Math.round(med * 100) / 100, day });
+      continue;
+    }
     const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
     const spread = Math.max(...vals.map((v) => Math.abs(v - avg)));
     if (Math.abs(avg) < 10 || spread > Math.abs(avg) * 0.25) continue; // montants trop variables → pas un fixe
-    const day = Math.round(g.days.sort((a, b) => a - b)[Math.floor(g.days.length / 2)]);
     out.push({ key, label: g.label, amount: Math.round(avg * 100) / 100, day });
   }
   return out;
@@ -87,10 +104,12 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
       flows.push({ date: d, label: e.label, amount: Number(e.amount), source: "revenu", uncertain: e.certainty === "probable" });
     }
   }
-  const useDetectedIncome = s.expectedIncomes.length === 0;
+  // Une entrée détectée est remplacée par un revenu déclaré régulier d'un montant proche (±30 %)
+  const regular = s.expectedIncomes.filter((e) => e.recurrence !== "unique");
+  const detectedIncomes = recurring.filter((r) => r.amount > 0 && !regular.some((e) => Math.abs(Number(e.amount) - r.amount) <= r.amount * 0.3));
 
   for (const r of recurring) {
-    if (r.amount > 0 && !useDetectedIncome) continue;
+    if (r.amount > 0 && !detectedIncomes.includes(r)) continue;
     for (let m = 0; m <= Math.ceil(horizonDays / 30) + 1; m++) {
       const lastDay = new Date(today.getFullYear(), today.getMonth() + m + 1, 0).getDate();
       const d = new Date(today.getFullYear(), today.getMonth() + m, Math.min(r.day, lastDay));
@@ -155,7 +174,7 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
 
   // Dépenses variables : moyenne mensuelle des sorties moins les sorties récurrentes, étalée par jour
   const recurringOut = recurring.filter((r) => r.amount < 0).reduce((t, r) => t - r.amount, 0);
-  const recurringIn = recurring.filter((r) => r.amount > 0).reduce((t, r) => t + r.amount, 0);
+  const recurringIn = detectedIncomes.reduce((t, r) => t + r.amount, 0);
   const dailyVariable = Math.max(0, s.totals.avgMonthlyExpense - recurringOut) / 30;
 
   const byDate = new Map<string, number>();
@@ -186,7 +205,8 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
     dailyVariable,
     recurringIn,
     recurringOut,
-    incomeSource: !useDetectedIncome ? "declare" : recurringIn > 0 ? "detecte" : "aucun",
+    incomeSource: declared.length && !detectedIncomes.length ? "declare" : detectedIncomes.length ? "detecte" : declared.length ? "declare" : "aucun",
+    detectedIncomes,
   };
 }
 

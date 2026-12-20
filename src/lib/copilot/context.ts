@@ -148,7 +148,10 @@ export function snapshotToContext(s: Snapshot, memory: string[]): string {
   const pd = payoffDebts(dv);
   if (pd.length) {
     const b = simulatePayoff(pd, 0, "avalanche");
-    lines.push(`Sans effort supplémentaire : libre de dettes dans ${b.months} mois, ${f(b.totalInterest)} d'intérêts.`);
+    lines.push(
+      `Crédits et plans de paiement : selon contrat, jamais remboursés plus tôt (choix de l'utilisateur). Seules les cartes s'accélèrent. Au minimum : cartes à zéro dans ${b.cardsMonths} mois, toutes les dettes terminées dans ${b.months} mois, ${f(b.totalInterest)} d'intérêts.`,
+    );
+    for (const x of b.freed) lines.push(`- Dans ${x.month} mois, fin de ${x.name} : ${f(x.amount)}/mois libérés.`);
   }
   const adv = paymentAdvice(s, fc);
   if (adv.length) {

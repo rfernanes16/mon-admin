@@ -370,8 +370,8 @@ export function computeDecisions(s: Snapshot, f: Forecast): Decision[] {
   }
 
   // Désendettement et délais de paiement
-  const pd = payoffDebts(views).filter((d) => d.rate > 0);
-  if (pd.length) {
+  const pd = payoffDebts(views).filter((d) => d.rate > 0 || !d.prepayable);
+  if (pd.some((d) => d.prepayable && d.rate > 0)) {
     const { freeCashFlow } = computeRatios(s);
     const extra = Math.max(0, Math.floor((freeCashFlow * 0.5) / 50) * 50);
     if (extra > 0) {
@@ -381,9 +381,9 @@ export function computeDecisions(s: Snapshot, f: Forecast): Decision[] {
         out.push({
           key: "desendettement",
           priority: 2,
-          title: `+${fmt(extra)}/mois sur tes dettes : ${fmt(base.totalInterest - plan.totalInterest)} d'intérêts économisés`,
-          why: `Libre de dettes ${base.months - plan.months} mois plus tôt, en remboursant d'abord le taux le plus élevé.`,
-          ask: `Je veux réduire mes dettes. Propose-moi un plan : +${extra} CHF par mois en méthode avalanche, ou mieux selon ma situation. Dis-moi aussi s'il vaut mieux utiliser une partie de mes liquidités ou renégocier.`,
+          title: `+${fmt(extra)}/mois sur tes cartes : ${fmt(base.totalInterest - plan.totalInterest)} d'intérêts économisés`,
+          why: `Cartes à zéro ${base.cardsMonths - plan.cardsMonths} mois plus tôt, la plus chère d'abord. Tes crédits, eux, suivent leur contrat.`,
+          ask: `Je veux solder mes cartes de crédit (pas mes crédits, qui suivent leur contrat). Propose-moi un plan : +${extra} CHF par mois sur les cartes, ou mieux selon ma situation. Dis-moi aussi s'il vaut mieux utiliser une partie de mes liquidités.`,
         });
       }
     }

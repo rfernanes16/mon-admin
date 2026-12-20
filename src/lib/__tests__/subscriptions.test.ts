@@ -81,3 +81,29 @@ describe("listSubscriptions", () => {
     expect(listSubscriptions(s).map((x) => x.label)).toEqual(["Gros", "Petit"]);
   });
 });
+
+describe("correctifs de la revue", () => {
+  const now = new Date();
+  const d = (m: number, day: number) => isoDate(new Date(now.getFullYear(), now.getMonth() - m, day));
+  it("deux factures Swisscom le même mois ne sont ni une hausse ni un doublon", () => {
+    const t: Transaction[] = [];
+    for (const m of [4, 3, 2, 1]) t.push(tx(d(m, 5), -45, "SWISSCOM (SCHWEIZ) AG"), tx(d(m, 20), -80, "SWISSCOM (SCHWEIZ) AG"));
+    const [x] = listSubscriptions(makeSnapshot({ transactions: t }));
+    expect(x.flags).not.toContain("hausse");
+    expect(x.flags).not.toContain("doublon");
+  });
+  it("un opérateur mobile et un fournisseur internet ne sont pas un doublon", () => {
+    const s = makeSnapshot({ transactions: [...monthly("SALT MOBILE SA", [29.9, 29.9, 29.9]), ...monthly("INIT7 AG", [64.5, 64.5, 64.5])] });
+    for (const x of listSubscriptions(s)) expect(x.flags).not.toContain("doublon");
+  });
+  it("un débit suivi comme contrat de type autre n'apparaît qu'une fois", () => {
+    const s = makeSnapshot({
+      contracts: [contract({ name: "Loyer", provider: "Regie Dupont", kind: "bail", amount: 1650 })],
+      transactions: monthly("REGIE DUPONT SA", [1650, 1650, 1650]),
+    });
+    const list = listSubscriptions(s);
+    expect(list).toHaveLength(1);
+    expect(list[0].source).toBe("contrat");
+    expect(list[0].group).toBe("autre");
+  });
+});

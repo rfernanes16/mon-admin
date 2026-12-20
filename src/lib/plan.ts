@@ -18,7 +18,8 @@ export type PlanStep = {
 
 const ask = (q: string) => `/copilote?q=${encodeURIComponent(q)}`;
 const clamp = (x: number) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
-const PILLAR3A = /\b3a\b|pilier|s[aä]ule|vorsorge|viac|frankly|finpension|pr[ée]voyance/i;
+// Seulement le 3e pilier : « prévoyance » ou « Vorsorge » seuls attrapent aussi les rachats LPP et le libre passage
+const PILLAR3A = /\b3a\b|s[aä]ule ?3|3e pilier|pilier ?3|3[eè]me pilier|viac|frankly|finpension/i;
 
 /** Versements 3a de l'année repérés sur les relevés (CHF). */
 export function pillar3aPaidThisYear(s: Snapshot): number {

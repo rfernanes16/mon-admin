@@ -154,3 +154,38 @@ describe("applyWhatIf", () => {
     expect(base.debts[0].balance).toBe(1312.5);
   });
 });
+
+describe("correctifs de la revue", () => {
+  it("une dépense datée d'aujourd'hui compte dans le solde (reportée à demain)", () => {
+    const s = makeSnapshot({ totals: { liquid: 2000 } });
+    const fc = buildForecast(applyWhatIf(s, { amount: 800, date: inDays(0), label: "Pneus" }), 30);
+    expect(fc.flows.find((x) => x.label === "Pneus")?.date).toBe(inDays(1));
+    expect(fc.end).toBeCloseTo(1200, 6);
+    const rows = monthlyBreakdown(fc);
+    const sum = rows.reduce((t, r) => t + r.income + r.fixed + r.taxes + r.debts + r.other + r.variable, 0);
+    expect(sum).toBeCloseTo(fc.end - fc.start, 6);
+  });
+  it("une échéance réelle due aujourd'hui compte aussi dans le solde", () => {
+    const s = makeSnapshot({ deadlines: [deadline({ due_date: inDays(0) })], totals: { liquid: 2000 } });
+    expect(buildForecast(s, 30).end).toBeCloseTo(2000 - 246.95, 6);
+  });
+  it("une dépense le dernier jour de l'horizon est comptée", () => {
+    const s = makeSnapshot({ totals: { liquid: 2000 } });
+    expect(buildForecast(applyWhatIf(s, { amount: 100, date: inDays(30) }), 30).end).toBeCloseTo(1900, 6);
+  });
+  it("rembourser une carte liée à un compte ne change pas les liquidités", () => {
+    const s = makeSnapshot({ debts: [debt({ account_id: "acc-card" })], totals: { liquid: 4000 } });
+    const w = applyWhatIf(s, { debtId: "debt1", extra: 300 });
+    expect(w.deadlines).toHaveLength(0);
+    expect(w.debts[0].balance).toBeCloseTo(1012.5, 6);
+  });
+  it("le remboursement anticipé est plafonné au solde de la dette", () => {
+    const s = makeSnapshot({ debts: [debt({ balance: 500 })], totals: { liquid: 4000 } });
+    const w = applyWhatIf(s, { debtId: "debt1", extra: 5000 });
+    expect(w.deadlines[0].amount).toBe(500);
+    expect(w.debts[0].balance).toBe(0);
+  });
+  it("lit 1,200.50 comme 1200.50", () => {
+    expect(parseWhatIf({ si_montant: "1,200.50" }).amount).toBe(1200.5);
+  });
+});

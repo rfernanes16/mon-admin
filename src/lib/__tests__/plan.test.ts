@@ -81,3 +81,11 @@ describe("monthlyReview", () => {
     expect(item.label).toContain("1");
   });
 });
+
+describe("correctifs de la revue", () => {
+  it("un rachat LPP n'est pas compté comme versement 3a", () => {
+    const year = new Date().getFullYear();
+    const s = makeSnapshot({ transactions: [tx(`${year}-02-10`, -7258, "Rachat prévoyance 2e pilier CPEV")], totals: { liquid: 20000, avgMonthlyExpense: 3000 } });
+    expect(planSteps(s).find((x) => x.key === "3a")!.progress).toBe(0);
+  });
+});

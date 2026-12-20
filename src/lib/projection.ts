@@ -1,6 +1,7 @@
 import type { Snapshot } from "./finance";
 import type { Flow, Forecast } from "./forecast";
 import { isoDate } from "./format";
+import { toChf } from "./credit";
 
 export const HORIZONS = [30, 60, 90, 120] as const;
 export type Horizon = (typeof HORIZONS)[number];
@@ -93,7 +94,10 @@ export type WhatIf = { label?: string; amount?: number; date?: string; debtId?: 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.trim() || undefined;
 const money = (v: string | undefined) => {
   if (!v) return undefined;
-  const n = Number(v.replace(/['’\s]/g, "").replace(",", "."));
+  let t = v.replace(/['’\s]/g, "");
+  // « 1,200.50 » : la virgule sépare les milliers ; « 1200,50 » : c'est la décimale
+  t = t.includes(".") ? t.replace(/,/g, "") : t.replace(",", ".");
+  const n = Number(t);
   return Number.isFinite(n) && n > 0 ? n : undefined;
 };
 
@@ -112,6 +116,7 @@ export function parseWhatIf(sp: Record<string, string | string[] | undefined>): 
   return w;
 }
 
+const today = () => isoDate(new Date());
 const valid = (n: number | undefined): n is number => n != null && Number.isFinite(n) && n > 0;
 
 /** Copie du snapshot avec la simulation appliquée (le snapshot d'origine n'est pas modifié). */
@@ -124,9 +129,16 @@ export function applyWhatIf(s: Snapshot, w: WhatIf): Snapshot {
   const target = w.debtId ? s.debts.find((d) => d.id === w.debtId) : undefined;
   if (target && valid(w.extra)) {
     const tomorrow = isoDate(new Date(Date.now() + 86_400_000));
-    added.push({ id: "si-remboursement", title: `Remboursement anticipé · ${target.name}`, due_date: target.next_due_date ?? tomorrow, kind: "autre", amount: w.extra, done: false, document_id: null, contract_id: null, notes: null });
-    debts = s.debts.map((d) => (d.id === target.id && d.balance != null ? { ...d, balance: Math.max(0, d.balance - w.extra!) } : d));
+    // Plafonné au solde ; le solde est dans la devise de la dette, le montant saisi en CHF
+    const balanceChf = target.balance != null ? toChf(s, target.balance, target.currency) : Infinity;
+    const paid = Math.min(w.extra, balanceChf);
+    const rate = target.balance && balanceChf !== Infinity ? target.balance / balanceChf : 1;
+    // Une carte liée à un compte est déjà comptée dans les liquidités : la payer ne change pas le total
+    if (!target.account_id) {
+      added.push({ id: "si-remboursement", title: `Remboursement anticipé · ${target.name}`, due_date: target.next_due_date && target.next_due_date > today() ? target.next_due_date : tomorrow, kind: "autre", amount: Math.round(paid * 100) / 100, done: false, document_id: null, contract_id: null, notes: null });
+    }
+    debts = s.debts.map((d) => (d.id === target.id && d.balance != null ? { ...d, balance: Math.max(0, d.balance - paid * rate) } : d));
   }
-  if (!added.length) return s;
+  if (!added.length && debts === s.debts) return s;
   return { ...s, debts, deadlines: [...s.deadlines, ...added] };
 }

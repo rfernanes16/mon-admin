@@ -21,9 +21,10 @@ export type Subscription = {
 
 // Familles de services : deux abonnements de la même famille sont probablement un doublon
 const FAMILIES: [string, RegExp][] = [
-  ["video", /netflix|disney|amazon prime|prime video|dazn|blue tv|teleboy|canal\+|youtube premium|apple tv/i],
+  // Seulement des services à produit unique : Swisscom, Salt, Sunrise… vendent mobile, internet et TV
+  ["video", /netflix|disney|amazon prime|prime video|dazn|teleboy|canal\+|youtube premium|apple tv/i],
   ["musique", /spotify|apple music|deezer|tidal/i],
-  ["mobile", /swisscom|sunrise|salt|yallo|wingo|quickline|init7/i],
+  ["mobile", /yallo|wingo|lebara|m-budget mobile|aldi suisse mobile|coop mobile/i],
 ];
 const SUBSCRIPTION_HINT = /abo|apple|google|microsoft|icloud|adobe|openai|claude|chatgpt|fitness|gym|journal|zeitung|serafe/i;
 
@@ -58,14 +59,14 @@ function nextContractDate(c: Contract, today: string): string | null {
 /** Abonnements, assurances et débits récurrents, du plus cher au moins cher. */
 export function listSubscriptions(s: Snapshot): Subscription[] {
   const today = isoDate(new Date());
-  const contracts = s.contracts.filter((c) => c.active && (c.kind === "abonnement" || c.kind === "assurance") && c.amount && c.frequency && c.frequency !== "unique");
+  const contracts = s.contracts.filter((c) => c.active && c.amount && c.frequency && c.frequency !== "unique");
   const out: Subscription[] = contracts.map((c) => {
     const yearly = Number(c.amount) * (FREQUENCY_PER_YEAR[c.frequency!] ?? 12);
     return {
       key: `contrat:${c.id}`,
       label: c.name,
       source: "contrat",
-      group: c.kind === "assurance" ? "assurance" : "abonnement",
+      group: c.kind === "assurance" ? "assurance" : c.kind === "abonnement" ? "abonnement" : "autre",
       monthly: yearly / 12,
       yearly,
       nextDate: nextContractDate(c, today),
@@ -92,11 +93,16 @@ export function listSubscriptions(s: Snapshot): Subscription[] {
     const monthly = -r.amount;
     const flags: SubscriptionFlag[] = ["non-suivi"];
     const hist = (debits.get(key) ?? []).sort((a, b) => a.date.localeCompare(b.date));
-    if (hist.length >= 2) {
-      const last = hist[hist.length - 1];
-      const prev = hist.slice(-4, -1);
-      const avg = prev.reduce((t, x) => t + x.amount, 0) / prev.length;
-      if (last.amount > avg * 1.05) flags.push("hausse");
+    // Hausse : total du dernier mois complet contre la moyenne des mois précédents (plusieurs factures par mois possibles)
+    const currentMonth = today.slice(0, 7);
+    const byMonth = new Map<string, number>();
+    for (const x of hist) if (x.date.slice(0, 7) < currentMonth) byMonth.set(x.date.slice(0, 7), (byMonth.get(x.date.slice(0, 7)) ?? 0) + x.amount);
+    const totals = [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => v);
+    if (totals.length >= 2) {
+      const last = totals[totals.length - 1];
+      const prev = totals.slice(-4, -1);
+      const avg = prev.reduce((t, v) => t + v, 0) / prev.length;
+      if (last > avg * 1.05 && last - avg >= 1) flags.push("hausse");
     }
     const monthAgo = addDays(today, -45);
     if (new Set(hist.filter((x) => x.date >= monthAgo).map((x) => x.account)).size > 1) flags.push("doublon");

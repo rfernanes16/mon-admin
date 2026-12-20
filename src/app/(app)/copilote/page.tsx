@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui";
 import { Chat } from "./chat";
 import { InsightFeed } from "./insight-feed";
 import { deleteMemory } from "../actions";
+import { DeleteButton } from "@/components/delete-button";
 import { Playbooks } from "./playbooks";
 
 export const metadata = { title: "Copilote" };
@@ -44,12 +45,7 @@ export default async function CopilotPage({ searchParams }: { searchParams: Prom
                   <li key={m.id} className="group flex items-start gap-2 text-sm text-ink-soft">
                     <span className="mt-2 size-1 shrink-0 rounded-full bg-sage" />
                     <span className="flex-1">{m.fact}</span>
-                    <form action={deleteMemory}>
-                      <input type="hidden" name="id" value={m.id} />
-                      <button className="text-xs text-ink-mute opacity-0 hover:text-coral group-hover:opacity-100" title="Oublier">
-                        ✕
-                      </button>
-                    </form>
+                    <DeleteButton action={deleteMemory} id={m.id} label="✕" confirmLabel="Oublier" reveal />
                   </li>
                 ))}
               </ul>

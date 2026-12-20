@@ -24,10 +24,10 @@ export function payoffDebts(views: DebtView[]): PayoffDebt[] {
       balance: v.effectiveBalance,
       rate: v.interest_rate ?? 0,
       minPayment:
-        v.installment && v.frequency !== "unique"
-          ? v.monthly || v.installment
-          : v.kind === "carte_credit"
-            ? Math.max(50, v.effectiveBalance * 0.03)
+        v.kind === "carte_credit"
+          ? v.nextPaymentChf || Math.max(50, v.effectiveBalance * 0.03)
+          : v.installment && v.frequency !== "unique"
+            ? v.monthly || v.installment * v.rate
             : v.effectiveBalance, // facture à payer en une fois
     }));
 }
@@ -89,7 +89,7 @@ export function computeRatios(s: Snapshot): { ratios: Ratio[]; freeCashFlow: num
   const views = debtViews(s);
   const consumer = views.filter((v) => v.kind !== "hypotheque");
   const consumerDebt = consumer.reduce((x, v) => x + (v.kind === "carte_credit" && v.payment_mode === "total" ? 0 : v.effectiveBalance), 0);
-  const debtService = views.filter((v) => v.kind !== "carte_credit").reduce((x, v) => x + v.monthly, 0);
+  const debtService = views.reduce((x, v) => x + v.monthly, 0); // crédits + minimum des cartes
   const income = t.avgMonthlyIncome || s.profile?.monthly_income || 0;
   const freeCashFlow = income - t.avgMonthlyExpense;
   const pct = (v: number | null) => (v == null ? "–" : `${Math.round(v * 100)} %`);

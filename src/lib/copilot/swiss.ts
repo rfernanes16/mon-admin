@@ -29,6 +29,7 @@ export const SWISS_KNOWLEDGE = `# Repères suisses (à confirmer chaque année p
 - Déclaration annuelle, délai cantonal (souvent 15 mars à 31 mars, ex. Vaud 15 mars, Genève 31 mars), prolongation généralement possible en ligne et gratuite ou peu coûteuse.
 - Principales déductions : 3a, rachats LPP, frais de transport domicile-travail (plafonnés au fédéral à 3'200 CHF en 2025/2026 ; plafonds cantonaux différents), repas hors domicile, frais professionnels forfaitaires, primes d'assurance (forfait), frais médicaux au-delà de 5 % du revenu net, dons (≥ 100 CHF), intérêts passifs, frais de garde, formation continue, pension alimentaire.
 - Acomptes : payer les acomptes ou mensualités évite les intérêts moratoires ; certains cantons rémunèrent les paiements anticipés.
+- Vaud : le décompte final indique un délai de paiement ; un plan de paiement se demande en ligne (e-PlanRecouvrement sur vd.ch/impots, avec le code de contrôle du décompte). Des acomptes mensuels réguliers évitent les intérêts moratoires sur acomptes.
 - Impôt fédéral direct, cantonal et communal ; fortune imposée au niveau cantonal uniquement.
 - Quitte à garder : certificats de salaire, attestations 3a/LPP, relevés fiscaux bancaires, factures médicales, justificatifs de dons (conserver 10 ans).
 
@@ -51,6 +52,9 @@ export const SWISS_KNOWLEDGE = `# Repères suisses (à confirmer chaque année p
 - Plan de paiement d'une facture (impôts, hôpital, dentiste) : en général sans intérêt mais à demander par écrit ; impôts : intérêts moratoires possibles, l'acompte tôt donne parfois un intérêt rémunératoire (selon le canton).
 - Leasing : coût total = mensualités + acompte + valeur résiduelle + assurance casco complète obligatoire ; résiliation anticipée coûteuse.
 - Ordre de priorité : rembourser d'abord les dettes au taux le plus élevé, garder un coussin, puis épargner/investir.
+- Dettes et impôts : les intérêts passifs privés (carte en paiement échelonné, crédit, hypothèque) sont déductibles du revenu jusqu'au rendement imposable de la fortune + 50'000 CHF (art. 33 LIFD), sur attestation annuelle de l'émetteur ; les frais, cotisations et remboursements ne le sont pas. Les dettes réduisent aussi la fortune imposable. L'économie vaut intérêts × taux marginal (souvent 15 à 35 %) : une dette à 12 % coûte encore environ 8 à 10 % après impôt. Garder une dette de consommation « pour les impôts » n'est donc jamais rentable ; l'argument ne tenait que pour l'hypothèque d'un propriétaire (valeur locative).
+- Réforme de l'imposition du logement (votée le 28.9.2025, en vigueur le 1.1.2029 selon le Conseil fédéral) : fin de la valeur locative pour le logement occupé par son propriétaire et de la déduction générale des intérêts passifs privés, y compris crédits à la consommation ; exceptions pour les immeubles loués à des tiers et déduction temporaire pour un premier logement. Jusque-là, les règles actuelles s'appliquent.
+- Dette à l'étranger (ex. carte d'une banque portugaise) : un résident suisse déclare ses dettes et intérêts mondiaux ; garder l'attestation annuelle de la banque.
 
 ## Avantages, sociétariats et fidélité
 - Comparer coût annuel et usage réel : TCS (dépannage, Livret ETI), Touring, ACS, patronage Rega, sociétariat Migros/Coop, cartes à rabais (Raiffeisen MemberPlus, etc.), programmes Cumulus, Supercard, Miles & More.

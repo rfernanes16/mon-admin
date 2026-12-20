@@ -1,9 +1,15 @@
+import Link from "next/link";
+import { CheckCircle2, Repeat } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { loadSnapshot } from "@/lib/finance";
-import { fmtNum } from "@/lib/format";
-import { Amount, Dot, PageHeader } from "@/components/ui";
+import { envelopePlan, type Envelope } from "@/lib/envelopes";
+import { dateFr, fmtNum } from "@/lib/format";
+import { Amount, Dot, PageHeader, Progress } from "@/components/ui";
+import { Field, FormModal } from "@/components/modal";
 import { BudgetInput } from "./budget-input";
 import { SuggestBudgets } from "./suggest-budgets";
+import { AccountSelect } from "./account-select";
+import { markTransferDone, saveAutoTransfer, undoTransfer } from "../actions";
 
 export const metadata = { title: "Budget" };
 
@@ -39,6 +45,8 @@ export default async function BudgetPage() {
   const monthProgress = today.getDate() / daysInMonth;
   const daysLeft = daysInMonth - today.getDate();
   const leftToSpend = spendable - totalSpent;
+  const plan = envelopePlan(s);
+  const accountsLite = s.accounts.filter((a) => a.kind !== "investissement" && a.kind !== "3a").map((a) => ({ id: a.id, name: a.name }));
 
   return (
     <div>
@@ -91,6 +99,8 @@ export default async function BudgetPage() {
         </div>
       </section>
 
+      {budgeted.length > 0 && accountsLite.length > 1 && <Envelopes plan={plan} />}
+
       {/* Catégories avec budget */}
       {budgeted.length > 0 && (
         <section className="mb-8">
@@ -111,6 +121,7 @@ export default async function BudgetPage() {
                     </div>
                     <BudgetInput id={c.id} value={budget} suggestion={null} compact />
                   </div>
+                  {accountsLite.length > 1 && <AccountSelect id={c.id} value={c.account_id ?? null} accounts={accountsLite} />}
                   <div>
                     <p className={`display num text-3xl ${left < 0 ? "text-coral" : ""}`}>
                       {left < 0 ? `+${fmtNum(-left)}` : fmtNum(left)}
@@ -165,6 +176,157 @@ export default async function BudgetPage() {
           ))}
         </div>
       </section>
+    </div>
+  );
+}
+
+/** Enveloppes : combien virer sur chaque compte ce mois-ci, et validation du virement */
+function Envelopes({ plan }: { plan: ReturnType<typeof envelopePlan> }) {
+  const { month, envelopes, unassigned, mismatches } = plan;
+  const monthName = new Date(month + "-01T00:00:00").toLocaleDateString("fr-CH", { month: "long" });
+  if (!envelopes.length) {
+    return (
+      <section className="mb-8 rounded-2xl border border-dashed border-line-strong/70 p-5 text-sm text-ink-mute">
+        <p className="font-medium text-ink-soft">Enveloppes : un compte par budget</p>
+        <p className="mt-1">
+          Choisis « Payé depuis » sur tes catégories ci-dessous (ex. Shopping et Restaurants → Revolut CHF). Chaque mois, je te dis combien virer sur chaque compte et tu valides le virement ici. S&apos;il part en ordre permanent, je le repère dans tes relevés.
+        </p>
+      </section>
+    );
+  }
+  return (
+    <section className="mb-8">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2 px-1">
+        <p className="eyebrow">Enveloppes · virements de {monthName}</p>
+        {unassigned > 0 && <p className="text-xs text-ink-mute">{fmtNum(unassigned)} CHF de budgets restent sur le compte principal</p>}
+      </div>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {envelopes.map((e) => (
+          <EnvelopeCard key={e.accountId} e={e} month={month} />
+        ))}
+      </div>
+      {mismatches.length > 0 && (
+        <div className="mt-3 rounded-xl border border-gold/40 bg-gold/5 p-3 text-xs text-gold">
+          <p className="mb-1 font-medium">Payé depuis le mauvais compte ce mois-ci</p>
+          <ul className="space-y-0.5">
+            {mismatches.map((m) => (
+              <li key={m.categoryId}>
+                <Link href={`/transactions?cat=${m.categoryId}&mois=${month}`} className="hover:underline">
+                  {m.categoryName} : {m.count} dépense{m.count > 1 ? "s" : ""}, {fmtNum(m.amount, 2)} CHF depuis {m.paidFrom.join(", ")} (prévu : {m.expectedAccount})
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function EnvelopeCard({ e, month }: { e: Envelope; month: string }) {
+  const st = e.status;
+  const ratio = e.total > 0 ? e.spent / e.total : 0;
+  const markForm = (
+    <form action={markTransferDone} className="flex items-center gap-2">
+      <input type="hidden" name="month" value={month} />
+      <input type="hidden" name="account_id" value={e.accountId} />
+      <label className="flex items-center gap-1 rounded-lg border border-line bg-bg-soft px-2 focus-within:border-sage/60">
+        <input name="amount" defaultValue={(e.topUp ?? e.expected).toFixed(2)} inputMode="decimal" aria-label="Montant viré" className="num w-20 bg-transparent py-1 text-right text-sm outline-none" />
+        <span className="text-[10px] text-ink-mute">CHF</span>
+      </label>
+      <button className="rounded-lg border border-sage/40 px-2.5 py-1 text-xs text-sage hover:bg-sage/10">Virement fait</button>
+    </form>
+  );
+  return (
+    <div className="card card-pad flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate font-medium">{e.accountName}</p>
+          <p className="text-xs text-ink-mute">{e.categories.map((c) => `${c.name} ${fmtNum(c.budget)}`).join(" · ")}</p>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="eyebrow">À virer</p>
+          <p className="display num text-2xl">
+            {fmtNum(e.expected)}
+            <span className="ml-1 text-xs text-ink-mute">CHF</span>
+          </p>
+        </div>
+      </div>
+
+      <div>
+        <Progress value={ratio} tone={ratio >= 1 ? "coral" : ratio > 0.8 ? "gold" : "sage"} />
+        <p className="mt-1.5 flex justify-between text-xs text-ink-mute">
+          <span className="num">
+            {fmtNum(e.spent)} / {fmtNum(e.total)} CHF dépensés
+          </span>
+          <span className="num">
+            solde {fmtNum(e.balance)} {e.currency}
+          </span>
+        </p>
+      </div>
+
+      {st.kind === "fait" ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-sage">
+          <CheckCircle2 className="size-4" />
+          <span>
+            {fmtNum(st.amount, 2)} CHF virés le {dateFr(st.date, { day: "numeric", month: "short" })}
+            {st.how === "detecte" && <span className="text-xs text-ink-mute"> · vu sur le relevé</span>}
+          </span>
+          {st.how === "coche" && e.transfer && (
+            <form action={undoTransfer} className="ml-auto">
+              <input type="hidden" name="id" value={e.transfer.id} />
+              <button className="text-xs text-ink-mute hover:text-ink">Annuler</button>
+            </form>
+          )}
+        </div>
+      ) : st.kind === "auto-a-venir" ? (
+        <p className="flex items-center gap-1.5 text-xs text-ink-mute">
+          <Repeat className="size-3.5" /> Ordre permanent le {dateFr(st.date, { day: "numeric", month: "long" })} : rien à faire.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {st.kind === "auto-a-verifier" && (
+            <p className={`flex items-center gap-1.5 text-xs ${st.late ? "text-gold" : "text-ink-mute"}`}>
+              <Repeat className="size-3.5" /> Ordre permanent prévu le {dateFr(st.date, { day: "numeric", month: "long" })}, pas encore vu sur le relevé : importe-le, ou confirme ici.
+            </p>
+          )}
+          {e.topUp != null && <p className="text-xs text-ink-mute">Il reste {fmtNum(e.balance)} {e.currency} sur le compte : {fmtNum(e.topUp)} CHF suffisent pour compléter l&apos;enveloppe.</p>}
+          {markForm}
+        </div>
+      )}
+
+      {e.autoGap != null && (
+        <p className="text-xs text-gold">
+          L&apos;ordre permanent vire {fmtNum(e.auto!.amount!, 2)} CHF pour {fmtNum(e.total, 2)} CHF de budgets : ajuste-le à la banque, puis ici.
+        </p>
+      )}
+
+      <div className="mt-auto border-t border-line pt-3 text-xs">
+        <FormModal
+          title={`Ordre permanent vers ${e.accountName}`}
+          action={saveAutoTransfer}
+          triggerClassName="inline-flex items-center gap-1 text-ink-mute hover:text-ink"
+          trigger={
+            <>
+              <Repeat className="size-3.5" /> {e.auto ? `Ordre permanent le ${e.auto.day}${e.auto.amount != null ? ` · ${fmtNum(e.auto.amount)} CHF` : ""}` : "Passer en virement automatique"}
+            </>
+          }
+        >
+          <input type="hidden" name="account_id" value={e.accountId} />
+          <p className="text-sm text-ink-soft">
+            Crée l&apos;ordre permanent dans ton e-banking (depuis ton compte principal vers {e.accountName}), puis indique-le ici : je vérifierai chaque mois qu&apos;il est bien arrivé sur le relevé.
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Jour du mois">
+              <input name="auto_transfer_day" className="input num" inputMode="numeric" defaultValue={e.auto?.day ?? ""} placeholder="Ex. 25" />
+            </Field>
+            <Field label="Montant (CHF)">
+              <input name="auto_transfer_amount" className="input num" inputMode="decimal" defaultValue={e.auto?.amount ?? e.total} />
+            </Field>
+          </div>
+          <p className="text-xs text-ink-mute">Laisse le jour vide pour revenir au virement à la main.</p>
+        </FormModal>
+      </div>
     </div>
   );
 }

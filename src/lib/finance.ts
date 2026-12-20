@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   AccountBalance,
   Benefit,
+  BudgetTransfer,
   Category,
   Contract,
   Deadline,
@@ -13,6 +14,9 @@ import type {
   Transaction,
 } from "./types";
 import { FREQUENCY_PER_YEAR, daysUntil, fmtNum, isoDate } from "./format";
+import { chfRates } from "./fx";
+import { minPaymentFor } from "./credit";
+import { envelopePlan } from "./envelopes";
 
 export type MonthPoint = { month: string; income: number; expense: number; net: number };
 export type CategorySpend = {
@@ -43,6 +47,10 @@ export type Snapshot = {
   expectedIncomes: ExpectedIncome[];
   debts: Debt[];
   benefits: Benefit[];
+  /** Valeur d'une unité de devise en CHF (EUR → ~0,93) */
+  fx: Record<string, number>;
+  /** Virements « enveloppes » déjà faits ce mois-ci */
+  budgetTransfers: BudgetTransfer[];
   totals: {
     liquid: number;
     invested: number;
@@ -69,7 +77,8 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
   const now = new Date();
   const from = isoDate(new Date(now.getFullYear(), now.getMonth() - 11, 1));
 
-  const [profile, accounts, categories, transactions, contracts, documents, deadlines, investments, expected, debtsRes, benefitsRes] =
+  const thisMonth = isoDate(now).slice(0, 7);
+  const [profile, accounts, categories, transactions, contracts, documents, deadlines, investments, expected, debtsRes, benefitsRes, fx, transfersRes] =
     await Promise.all([
       supabase.from("profiles").select("*").eq("user_id", userId).maybeSingle(),
       supabase.from("account_balances").select("*").eq("user_id", userId).eq("archived", false).order("name"),
@@ -88,7 +97,10 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
       supabase.from("expected_incomes").select("*").eq("user_id", userId).order("expected_date"),
       supabase.from("debts").select("*").eq("user_id", userId).eq("active", true).order("name"),
       supabase.from("benefits").select("*").eq("user_id", userId).eq("active", true).order("name"),
+      chfRates(),
+      supabase.from("budget_transfers").select("*").eq("user_id", userId).eq("month", thisMonth),
     ]);
+  const toChf = (amount: number, currency?: string | null) => amount * (currency && currency !== "CHF" ? fx[currency] ?? 1 : 1);
   const numOrNull = (v: unknown) => (v == null ? null : Number(v));
   const debtRows = ((debtsRes.data ?? []) as Debt[]).map((d) => ({
     ...d,
@@ -98,6 +110,9 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
     installment: numOrNull(d.installment),
     credit_limit: numOrNull(d.credit_limit),
     annual_fee: numOrNull(d.annual_fee),
+    min_payment_pct: numOrNull(d.min_payment_pct),
+    min_payment_floor: numOrNull(d.min_payment_floor),
+    currency: d.currency ?? "CHF",
   }));
   const benefitRows = ((benefitsRes.data ?? []) as Benefit[]).map((b) => ({
     ...b,
@@ -110,7 +125,11 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
   const cats = (categories.data ?? []) as Category[];
   const catById = new Map(cats.map((c) => [c.id, c]));
   const txs = ((transactions.data ?? []) as Transaction[]).map((t) => ({ ...t, amount: Number(t.amount) }));
-  const accs = ((accounts.data ?? []) as AccountBalance[]).map((a) => ({ ...a, balance: Number(a.balance) }));
+  const accs = ((accounts.data ?? []) as AccountBalance[]).map((a) => ({
+    ...a,
+    balance: Number(a.balance),
+    auto_transfer_amount: a.auto_transfer_amount == null ? null : Number(a.auto_transfer_amount),
+  }));
   const invs = ((investments.data ?? []) as Investment[]).map((i) => ({
     ...i,
     current_value: i.current_value == null ? null : Number(i.current_value),
@@ -194,8 +213,14 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
     }
   }
   for (const d of debtRows) {
-    if (d.next_due_date && d.kind !== "carte_credit") {
-      upcoming.push({ id: d.id, source: "debt", title: `Échéance : ${d.name}`, due_date: d.next_due_date, amount: d.installment, days: daysUntil(d.next_due_date), href: "/credits" });
+    if (!d.next_due_date) continue;
+    if (d.kind === "carte_credit") {
+      if (d.payment_mode === "total" && d.account_id) continue; // débit automatique du total, rien à faire
+      const due = d.installment ?? (d.balance != null ? minPaymentFor(d, d.balance) : null);
+      const native = d.currency !== "CHF" && due != null ? ` (${fmtNum(due, 2)} ${d.currency})` : "";
+      upcoming.push({ id: d.id, source: "debt", title: `Paiement carte : ${d.name}${native}`, due_date: d.next_due_date, amount: due == null ? null : toChf(due, d.currency), days: daysUntil(d.next_due_date), href: "/credits" });
+    } else {
+      upcoming.push({ id: d.id, source: "debt", title: `Échéance : ${d.name}`, due_date: d.next_due_date, amount: d.installment == null ? null : toChf(d.installment, d.currency), days: daysUntil(d.next_due_date), href: "/credits" });
     }
   }
   for (const b of benefitRows) {
@@ -238,7 +263,7 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
 
   const debtsOutside = debtRows
     .filter((d) => !d.account_id)
-    .reduce((t, d) => t + (d.balance ?? (d.installment && d.installments_total ? d.installment * Math.max(0, d.installments_total - d.installments_paid) : 0)), 0);
+    .reduce((t, d) => t + toChf(d.balance ?? (d.installment && d.installments_total ? d.installment * Math.max(0, d.installments_total - d.installments_paid) : 0), d.currency), 0);
 
   return {
     profile: (profile.data as Profile) ?? null,
@@ -252,6 +277,9 @@ export async function loadSnapshot(supabase: SupabaseClient, userId: string): Pr
     // table absente tant que la migration 0003 n'est pas passée → liste vide
     debts: debtRows,
     benefits: benefitRows,
+    fx,
+    // table absente tant que la migration 0005 n'est pas passée → liste vide
+    budgetTransfers: ((transfersRes.data ?? []) as BudgetTransfer[]).map((b) => ({ ...b, amount: Number(b.amount) })),
     expectedIncomes: ((expected.data ?? []) as ExpectedIncome[]).map((e) => ({ ...e, amount: Number(e.amount) })),
     totals: {
       liquid,
@@ -336,6 +364,44 @@ export function computeAlerts(s: Snapshot): RuleAlert[] {
       severity: "attention",
       title: "Coussin de sécurité trop bas",
       body: `Tes liquidités couvrent ${s.totals.emergencyMonths.toFixed(1)} mois de dépenses (objectif : ${target}).`,
+    });
+  }
+
+  // Enveloppes : virements du mois
+  for (const e of envelopePlan(s).envelopes) {
+    const fmtE = `${fmtNum(e.expected, 2)} CHF`;
+    if (e.status.kind === "a-virer") {
+      out.push({
+        key: `envelope-${e.accountId}-${month}`,
+        severity: "info",
+        title: `Virement du mois vers ${e.accountName} : ${fmtE}`,
+        body: `${e.categories.map((c) => `${c.name} ${fmtNum(c.budget)}`).join(", ")}. Coche « Virement fait » dans Budget une fois envoyé, ou passe-le en ordre permanent.`,
+      });
+    } else if (e.status.kind === "auto-a-verifier" && e.status.late) {
+      out.push({
+        key: `envelope-auto-${e.accountId}-${month}`,
+        severity: "attention",
+        title: `Ordre permanent vers ${e.accountName} pas visible`,
+        body: `Prévu le ${e.status.date.split("-").reverse().join(".")} (${fmtE}), mais je ne le vois pas sur le relevé. Importe le relevé de ${e.accountName} ou coche « Virement fait » si c'est passé.`,
+      });
+    }
+    if (e.autoGap != null) {
+      out.push({
+        key: `envelope-gap-${e.accountId}-${month}-${Math.round(e.total)}`,
+        severity: "info",
+        title: `Ordre permanent vers ${e.accountName} à ajuster`,
+        body: `Il vire ${fmtNum(e.auto!.amount!, 2)} CHF, mais tes budgets sur ce compte font ${fmtNum(e.total, 2)} CHF. Change le montant à la banque, puis dans l'app.`,
+      });
+    }
+  }
+
+  for (const d of s.debts) {
+    if (d.kind !== "carte_credit" || d.balance == null || !d.credit_limit || d.balance <= d.credit_limit) continue;
+    out.push({
+      key: `overlimit-${d.id}-${month}`,
+      severity: "attention",
+      title: `${d.name} : limite dépassée`,
+      body: `Solde de ${fmtNum(d.balance, 2)} ${d.currency} pour une limite de ${fmtNum(d.credit_limit, 2)} ${d.currency}. Des frais de dépassement peuvent s'ajouter : ramène le solde sous la limite.`,
     });
   }
   return out;

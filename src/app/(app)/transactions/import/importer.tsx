@@ -168,6 +168,7 @@ export function Importer({ accounts, pdfEnabled }: { accounts: Account[]; pdfEna
                     const res = await importTransactions(
                       accountId,
                       result.rows.map(({ date, description, amount, currency, hash }) => ({ date, description, amount, currency, hash })),
+                      { fileName: file?.name ?? null, source: summary ? "PDF" : result.bank === "Inconnu" ? "CSV" : result.bank },
                     );
                     setOutcome(res);
                     if (summary?.kind === "carte_credit" && !("error" in res && res.error)) await applyCardSummary(accountId, summary.data);

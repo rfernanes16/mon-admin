@@ -5,7 +5,8 @@ import { dateFr, daysUntil, fmtNum } from "@/lib/format";
 import type { Account, Benefit } from "@/lib/types";
 import { Empty } from "@/components/ui";
 import { Field, FormModal } from "@/components/modal";
-import { closeBenefit, saveBenefit } from "../actions";
+import { closeBenefit, deleteBenefit, saveBenefit } from "../actions";
+import { DeleteButton } from "@/components/delete-button";
 
 export const BENEFIT_KINDS: Record<Benefit["kind"], string> = {
   membre: "Sociétariat / membre",
@@ -180,8 +181,11 @@ export function BenefitsTab({ benefits, accounts }: { benefits: Benefit[]; accou
                 </FormModal>
                 <form action={closeBenefit}>
                   <input type="hidden" name="id" value={b.id} />
-                  <button className="text-ink-mute hover:text-coral">Terminer</button>
+                  <button className="text-ink-mute hover:text-ink" title="Fini : il sort de la liste mais reste en mémoire">
+                    Terminer
+                  </button>
                 </form>
+                <DeleteButton action={deleteBenefit} id={b.id} />
                 <Link
                   href={`/copilote?q=${encodeURIComponent(
                     `Est-ce que « ${b.name} »${b.provider ? ` (${b.provider})` : ""} vaut la peine pour moi ? Coût ${b.annual_cost ?? "?"} CHF/an, avantages : ${b.perks ?? "à préciser"}. Vérifie les doublons avec mes contrats et assurances et dis-moi si je garde, change ou résilie.`,

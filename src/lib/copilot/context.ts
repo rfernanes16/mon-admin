@@ -4,6 +4,7 @@ import { SWISS_KNOWLEDGE } from "./swiss";
 import { buildForecast, computeDecisions } from "../forecast";
 import { computeRatios, paymentAdvice, payoffDebts, simulatePayoff } from "../strategy";
 import { analyzeAccountCosts, debtTotals, debtViews, DEBT_KINDS, FEE_LABELS, type FeeKind } from "../credit";
+import { envelopePlan } from "../envelopes";
 
 const f = (n: number) => fmtNum(n);
 
@@ -79,14 +80,41 @@ export function snapshotToContext(s: Snapshot, memory: string[]): string {
   } else {
     lines.push("- Aucun : DEMANDE-les (salaire net et jour de versement, 13e, bonus, remboursements, autres) avant toute projection de trésorerie.");
   }
+  const env = envelopePlan(s);
+  if (env.envelopes.length) {
+    lines.push("## Enveloppes (budgets payés depuis un compte dédié, virement chaque mois)");
+    for (const e of env.envelopes) {
+      const st =
+        e.status.kind === "fait"
+          ? `virement de ${f(e.status.amount)} fait le ${e.status.date}${e.status.how === "detecte" ? " (vu sur le relevé)" : ""}`
+          : e.status.kind === "auto-a-venir"
+            ? `ordre permanent le ${e.status.date}`
+            : e.status.kind === "auto-a-verifier"
+              ? `ordre permanent prévu le ${e.status.date}, pas encore vu`
+              : "virement du mois pas encore fait";
+      lines.push(`- ${e.accountName} : ${e.categories.map((c) => `${c.name} ${f(c.budget)}`).join(", ")} → ${f(e.expected)}/mois ; dépensé ${f(e.spent)} ; solde ${f(e.balance)} ; ${st}${e.autoGap != null ? ` ; ordre permanent à ajuster (${f(e.auto!.amount!)} pour ${f(e.total)} de budgets)` : ""}`);
+    }
+    for (const m of env.mismatches) lines.push(`- ⚠ ${m.categoryName} payé depuis ${m.paidFrom.join(", ")} au lieu de ${m.expectedAccount} (${m.count} dépenses, ${f(m.amount)})`);
+  }
+
   const dv = debtViews(s);
   if (dv.length) {
     const dt = debtTotals(dv);
-    lines.push(`## Crédits, plans de paiement et cartes (total dû ${f(dt.balance)}, mensualités ${f(dt.monthly)}/mois, intérêts ≈ ${f(dt.annualInterest)}/an)`);
-    for (const v of dv)
+    lines.push(
+      `## Crédits, plans de paiement et cartes (total dû ${f(dt.balance)}, remboursements ${f(dt.monthly)}/mois dont minimum des cartes ${f(dt.cardsMonthly)}, intérêts ≈ ${f(dt.annualInterest)}/an ; montants en CHF, devise d'origine entre parenthèses)`,
+    );
+    for (const v of dv) {
+      const cur = v.currency ?? "CHF";
+      const n = (x: number) => `${fmtNum(x, 2)} ${cur}`;
+      const isCard = v.kind === "carte_credit";
       lines.push(
-        `- ${v.name} (${DEBT_KINDS[v.kind]}${v.lender ? `, ${v.lender}` : ""}) : reste ${f(v.effectiveBalance)}, taux ${v.interest_rate ?? "?"} %, échéance ${v.installment ?? "?"} ${v.frequency ?? ""}${v.next_due_date ? `, prochaine ${v.next_due_date}` : ""}${v.installments_total ? `, ${v.installments_paid}/${v.installments_total} payées` : ""}${v.payoffDate ? `, fin ${v.payoffDate}` : ""}${v.credit_limit ? `, limite ${f(v.credit_limit)}` : ""}${v.annual_fee ? `, cotisation ${f(v.annual_fee)}` : ""}${v.payment_mode ? `, paie ${v.payment_mode}` : ""}${v.overCap ? " ⚠ TAUX AU-DESSUS DU PLAFOND LÉGAL" : ""}`,
+        `- ${v.name} (${DEBT_KINDS[v.kind]}${v.lender ? `, ${v.lender}` : ""}${cur !== "CHF" ? `, en ${cur}` : ""}) : reste ${v.balanceNative == null ? "solde inconnu" : `${f(v.effectiveBalance)}${cur !== "CHF" ? ` (${n(v.balanceNative)})` : ""}`}, taux ${v.interest_rate ?? "?"} %` +
+          (isCard
+            ? `${v.nextPayment != null ? `, prochain paiement ${n(v.nextPayment)}` : ""}${v.next_due_date ? ` le ${v.next_due_date}${v.overdue ? " (date passée : payé ?)" : ""}` : ""}${v.min_payment_pct || v.min_payment_floor ? `, minimum exigé ${[v.min_payment_pct ? `${v.min_payment_pct} % du solde` : "", v.min_payment_floor ? `au moins ${n(v.min_payment_floor)}` : ""].filter(Boolean).join(", ")}` : ""}${v.minimumPlan ? `, au minimum : ${v.minimumPlan.months != null ? `${v.minimumPlan.months} mois` : "jamais remboursée"} et ${n(v.minimumPlan.interest)} d'intérêts` : ""}${v.overLimit ? ` ⚠ LIMITE DÉPASSÉE de ${n(v.overLimit)}` : ""}`
+            : `, échéance ${v.installment ?? "?"} ${v.frequency ?? ""}${v.next_due_date ? `, prochaine ${v.next_due_date}` : ""}${v.installments_total ? `, ${v.installments_paid}/${v.installments_total} payées` : ""}${v.payoffDate ? `, fin ${v.payoffDate}` : ""}`) +
+          `${v.credit_limit ? `, limite ${n(v.credit_limit)}` : ""}${v.annual_fee ? `, cotisation ${n(v.annual_fee)}` : ""}${v.payment_mode ? `, paie ${v.payment_mode}` : ""}${v.overCap ? " ⚠ TAUX AU-DESSUS DU PLAFOND LÉGAL SUISSE" : ""}${v.missing.length ? ` (à compléter : ${v.missing.join(", ")})` : ""}`,
       );
+    }
   } else {
     lines.push("## Crédits et cartes : aucun enregistré (demande s'il y a des cartes de crédit, leasing, crédits ou factures payées en plusieurs fois).");
   }

@@ -38,7 +38,8 @@ export default async function PilotagePage() {
   const suggestedExtra = Math.max(0, Math.floor((freeCashFlow * (s.totals.liquid >= target ? 0.6 : 0.4)) / 50) * 50);
 
   const t = s.totals;
-  const cardDebt = views.filter((v) => v.kind === "carte_credit").reduce((x, v) => x + v.effectiveBalance, 0);
+  // Cartes liées à un compte : leur solde négatif est déjà retiré des liquidités, on le remet côté actifs
+  const cardDebt = views.filter((v) => v.kind === "carte_credit" && v.account_id).reduce((x, v) => x + v.effectiveBalance, 0);
   const assets = [
     { label: "Liquidités (comptes courants et épargne)", value: t.liquid + cardDebt },
     { label: "Investissements et 3e pilier", value: t.invested },

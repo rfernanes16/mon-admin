@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FileUp, Trash2 } from "lucide-react";
+import { FileUp, History } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import type { Account, Category, Transaction } from "@/lib/types";
 import { dateFr } from "@/lib/format";
@@ -8,6 +8,7 @@ import { CategorySelect } from "./category-select";
 import { AddTransaction } from "./add-transaction";
 import { RecategorizeButton } from "./recategorize-button";
 import { deleteTransaction } from "../actions";
+import { DeleteButton } from "@/components/delete-button";
 import { cleanLabel, detailLabel } from "@/lib/clean";
 import { copilotConfigured } from "@/lib/copilot/model";
 
@@ -59,6 +60,9 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       <PageHeader eyebrow="Argent" title="Transactions">
         {(uncategorized ?? 0) > 0 && <RecategorizeButton count={uncategorized ?? 0} ai={copilotConfigured()} />}
         <AddTransaction accounts={accounts} categories={categories} />
+        <Link href="/transactions/import#imports" className="btn-ghost" title="Voir et supprimer les imports">
+          <History className="size-4" /> Imports
+        </Link>
         <Link href="/transactions/import" className="btn-primary">
           <FileUp className="size-4" /> Importer un relevé
         </Link>
@@ -151,16 +155,18 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
                           {detail && ` · ${detail}`}
                         </p>
                       </div>
-                      <div className="order-last col-span-2 md:order-none md:col-span-1">
-                        <CategorySelect id={t.id} value={t.category_id} categories={categories} />
+                      <div className="order-last col-span-2 flex items-center gap-2 md:order-none md:col-span-1">
+                        <div className="min-w-0 flex-1">
+                          <CategorySelect id={t.id} value={t.category_id} categories={categories} />
+                        </div>
+                        <span className="md:hidden">
+                          <DeleteButton action={deleteTransaction} id={t.id} icon />
+                        </span>
                       </div>
                       <Amount value={Number(t.amount)} sign className={`text-right text-sm ${Number(t.amount) > 0 ? "text-sage" : ""}`} currency={t.currency} />
-                      <form action={deleteTransaction} className="hidden justify-end md:flex">
-                        <input type="hidden" name="id" value={t.id} />
-                        <button className="grid size-7 place-items-center rounded-lg text-ink-mute opacity-0 transition hover:bg-coral/10 hover:text-coral group-hover:opacity-100" title="Supprimer">
-                          <Trash2 className="size-3.5" />
-                        </button>
-                      </form>
+                      <div className="hidden justify-end md:flex">
+                        <DeleteButton action={deleteTransaction} id={t.id} icon reveal />
+                      </div>
                     </div>
                   );
                 })}

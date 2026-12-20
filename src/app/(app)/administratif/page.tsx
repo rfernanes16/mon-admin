@@ -8,9 +8,12 @@ import { FREQUENCY_PER_YEAR, dateFr, daysUntil, fmtNum } from "@/lib/format";
 import { Amount, Empty, PageHeader } from "@/components/ui";
 import { Field, FormModal } from "@/components/modal";
 import { OpenFile } from "./open-file";
+import { DeleteButton } from "@/components/delete-button";
 import {
   deleteContract,
+  deleteDeadline,
   deleteDocument,
+  endContract,
   saveBenefit,
   saveContract,
   saveDeadline,
@@ -338,6 +341,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                     </span>
                   )}
                   {d.amount != null && <Amount value={Number(d.amount)} className="w-28 text-right text-sm" />}
+                  <DeleteButton action={deleteDeadline} id={d.id} icon reveal />
                 </div>
               );
             })}
@@ -382,10 +386,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                   <FormModal title="Modifier le document" action={saveDocument} encType="multipart/form-data" triggerClassName="text-xs text-ink-mute hover:text-ink" trigger="Modifier">
                     {documentForm(d)}
                   </FormModal>
-                  <form action={deleteDocument}>
-                    <input type="hidden" name="id" value={d.id} />
-                    <button className="text-xs text-ink-mute opacity-0 hover:text-coral group-hover:opacity-100">Supprimer</button>
-                  </form>
+                  <DeleteButton action={deleteDocument} id={d.id} reveal warning={d.file_path ? "Le PDF sera aussi effacé." : undefined} />
                 </div>
               );
             })}
@@ -448,10 +449,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                     <FormModal title="Modifier le contrat" action={saveContract} triggerClassName="text-ink-mute hover:text-ink" trigger="Modifier">
                       {contractForm(c)}
                     </FormModal>
-                    <form action={deleteContract}>
+                    <form action={endContract}>
                       <input type="hidden" name="id" value={c.id} />
-                      <button className="text-ink-mute hover:text-coral">Terminer</button>
+                      <button className="text-ink-mute hover:text-ink" title="Le contrat est fini : il sort de la liste mais reste en mémoire">
+                        Terminer
+                      </button>
                     </form>
+                    <DeleteButton action={deleteContract} id={c.id} />
                     <Link
                       href={`/copilote?q=${encodeURIComponent(`Revois avec moi le contrat « ${c.name} »${c.provider ? ` (${c.provider})` : ""} : prix par rapport au marché suisse, couverture utile ou en doublon, conditions et délai de résiliation. Recommande garder, renégocier ou résilier, et prépare la lettre si besoin.`)}`}
                       className="ml-auto inline-flex items-center gap-1 text-sage hover:underline"

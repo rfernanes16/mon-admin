@@ -8,6 +8,8 @@ export type Account = {
   opening_date: string;
   color: string | null;
   archived: boolean;
+  auto_transfer_day: number | null; // ordre permanent vers ce compte (enveloppe)
+  auto_transfer_amount: number | null;
 };
 
 export type AccountBalance = {
@@ -20,6 +22,8 @@ export type AccountBalance = {
   archived: boolean;
   balance: number;
   last_transaction: string | null;
+  auto_transfer_day?: number | null; // ordre permanent vers ce compte (enveloppe)
+  auto_transfer_amount?: number | null;
 };
 
 export type Category = {
@@ -29,6 +33,15 @@ export type Category = {
   color: string;
   icon: string | null;
   monthly_budget: number | null;
+  account_id: string | null; // compte depuis lequel ce budget est payé (enveloppe)
+};
+
+export type BudgetTransfer = {
+  id: string;
+  month: string; // AAAA-MM
+  account_id: string;
+  amount: number;
+  done_at: string;
 };
 
 export type Transaction = {
@@ -161,8 +174,23 @@ export type Debt = {
   credit_limit: number | null;
   annual_fee: number | null;
   payment_mode: "total" | "partiel" | "minimum" | null;
+  currency: string;
+  min_payment_pct: number | null; // % du solde exigé chaque mois
+  min_payment_floor: number | null; // minimum fixe
   active: boolean;
   notes: string | null;
+};
+
+export type ImportBatch = {
+  id: string;
+  account_id: string | null;
+  file_name: string | null;
+  source: string | null;
+  rows_total: number | null;
+  rows_inserted: number;
+  date_from: string | null;
+  date_to: string | null;
+  created_at: string;
 };
 
 export type Benefit = {

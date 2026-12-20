@@ -2,7 +2,7 @@ import type { Snapshot } from "./finance";
 import { merchantKey, cleanLabel } from "./clean";
 import { FREQUENCY_PER_YEAR, fmtNum, isoDate } from "./format";
 import type { ExpectedIncome } from "./types";
-import { analyzeAccountCosts, debtViews, SWISS_MAX_RATE } from "./credit";
+import { analyzeAccountCosts, debtViews, SWISS_MAX_RATE, upcomingPayments } from "./credit";
 import { computeRatios, paymentAdvice, payoffDebts, simulatePayoff } from "./strategy";
 
 const STEP_MONTHS: Record<ExpectedIncome["recurrence"], number> = { unique: 0, mensuel: 1, trimestriel: 3, annuel: 12 };
@@ -117,18 +117,21 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
     }
   }
 
-  // Échéances de crédits et plans de paiement (hors cartes, déjà dans les liquidités)
-  for (const dbt of s.debts) {
-    if (dbt.kind === "carte_credit" || !dbt.installment || !dbt.next_due_date) continue;
-    const names = [dbt.lender, dbt.name].filter(Boolean).map((x) => merchantKey(x!));
+  // Échéances de crédits et paiements des cartes non liées à un compte
+  // (une carte liée à un compte a ses dépenses déjà dans les liquidités)
+  for (const v of debtViews(s)) {
+    const isCard = v.kind === "carte_credit";
+    if ((isCard && v.account_id) || !v.next_due_date) continue;
+    const names = [v.lender, v.name].filter(Boolean).map((x) => merchantKey(x!));
     if (names.some((n) => n && recurringKeys.some((k) => k.includes(n.split(" ")[0]) || n.includes(k.split(" ")[0])))) continue;
-    const step = dbt.frequency && dbt.frequency !== "unique" ? 12 / (FREQUENCY_PER_YEAR[dbt.frequency] ?? 12) : 0;
-    let left = dbt.installments_total ? Math.max(0, dbt.installments_total - dbt.installments_paid) : 999;
-    const a = new Date(dbt.next_due_date + "T00:00:00");
-    for (let k = 0; left > 0 && k < 60; k++, left--) {
+    const step = isCard ? 1 : v.frequency && v.frequency !== "unique" ? 12 / (FREQUENCY_PER_YEAR[v.frequency] ?? 12) : 0;
+    const amounts = upcomingPayments(v, step ? 60 : 1);
+    const a = new Date(v.next_due_date + "T00:00:00");
+    for (let k = 0; k < amounts.length; k++) {
       const d = new Date(a.getFullYear(), a.getMonth() + k * step, a.getDate());
       if (d > end) break;
-      if (d > today || (k === 0 && d <= today)) flows.push({ date: d <= today ? isoDate(new Date(today.getTime() + 86_400_000)) : isoDate(d), label: dbt.name, amount: -dbt.installment, source: "credit" });
+      if (d > today || k === 0)
+        flows.push({ date: d <= today ? isoDate(new Date(today.getTime() + 86_400_000)) : isoDate(d), label: v.name, amount: -amounts[k] * v.rate, source: "credit" });
       if (!step) break;
     }
   }
@@ -245,6 +248,15 @@ export function computeDecisions(s: Snapshot, f: Forecast): Decision[] {
       ask: "Aide-moi à décider si je change de caisse maladie, de franchise ou de modèle pour l'an prochain.",
     });
   }
+  if (month >= 1 && month <= 3 && s.debts.some((d) => (d.interest_rate ?? 0) > 0 && d.payment_mode !== "total")) {
+    out.push({
+      key: "attestations-interets",
+      priority: 2,
+      title: "Intérêts de cartes et crédits : demande les attestations",
+      why: "Ils sont déductibles de ta déclaration (code « intérêts et dettes privés »), et le solde au 31.12 réduit ta fortune imposable. La déduction générale disparaît dès 2029.",
+      ask: "Liste les attestations d'intérêts et de soldes au 31 décembre à demander pour mes cartes et crédits, et estime ce que la déduction me fait économiser selon mon canton et mon revenu.",
+    });
+  }
   if (month >= 1 && month <= 3) {
     out.push({
       key: "impots",
@@ -289,6 +301,15 @@ export function computeDecisions(s: Snapshot, f: Forecast): Decision[] {
         title: `${v.name} : taux de ${v.interest_rate} % au-dessus du plafond légal`,
         why: `Le maximum autorisé est ${v.kind === "carte_credit" ? SWISS_MAX_RATE.overdraft : SWISS_MAX_RATE.cash} % (à confirmer). Vérifie le contrat et conteste.`,
         ask: `Mon ${v.name} a un taux de ${v.interest_rate} %. Est-ce légal en Suisse cette année ? Que dois-je faire et peux-tu préparer un courrier ?`,
+      });
+    }
+    if (v.overLimit) {
+      out.push({
+        key: `limite-${v.id}`,
+        priority: 1,
+        title: `${v.name} : ${fmtNum(v.overLimit, 2)} ${v.currency} au-dessus de la limite`,
+        why: "Revenir sous la limite évite des frais de dépassement et un blocage de la carte.",
+        ask: `Ma carte ${v.name} dépasse sa limite de ${fmtNum(v.overLimit, 2)} ${v.currency} (solde ${fmtNum(v.balanceNative ?? 0, 2)} ${v.currency}, limite ${v.credit_limit} ${v.currency}). Combien dois-je payer et quand pour revenir sous la limite, et quels frais je risque ?`,
       });
     }
   }

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CircleHelp, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, CircleHelp, Plus } from "lucide-react";
 import type { Snapshot } from "@/lib/finance";
 import { buildForecast, computeDecisions, incomeOccurrences } from "@/lib/forecast";
 import { dateFr, fmtNum } from "@/lib/format";
@@ -8,6 +8,7 @@ import { Amount } from "@/components/ui";
 import { ForecastChart } from "@/components/charts";
 import { Field, FormModal } from "@/components/modal";
 import { deleteExpectedIncome, saveExpectedIncome } from "./actions";
+import { DeleteButton } from "@/components/delete-button";
 
 const RECURRENCE: Record<ExpectedIncome["recurrence"], string> = {
   unique: "Une fois",
@@ -135,12 +136,7 @@ export function TresorerieSection({ s }: { s: Snapshot }) {
                       <IncomeForm e={e} />
                     </FormModal>
                     <Amount value={e.amount} sign className="text-sm text-sage" />
-                    <form action={deleteExpectedIncome}>
-                      <input type="hidden" name="id" value={e.id} />
-                      <button className="text-ink-mute opacity-0 transition hover:text-coral group-hover:opacity-100" aria-label="Supprimer">
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </form>
+                    <DeleteButton action={deleteExpectedIncome} id={e.id} icon reveal />
                   </li>
                 ))}
                 <li className="flex justify-between border-t border-line/60 px-1 pt-2 text-xs text-ink-mute">

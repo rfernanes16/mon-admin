@@ -6,6 +6,7 @@ import { Amount, Empty, PageHeader } from "@/components/ui";
 import { Field, FormModal } from "@/components/modal";
 import { ValueBars } from "@/components/charts";
 import { deleteInvestment, saveInvestment } from "../actions";
+import { DeleteButton } from "@/components/delete-button";
 
 export const metadata = { title: "Investissements" };
 
@@ -136,10 +137,7 @@ export default async function InvestmentsPage() {
                   <FormModal title="Mettre à jour" action={saveInvestment} triggerClassName="text-xs text-ink-mute hover:text-ink" trigger="Mettre à jour">
                     <InvestmentFields i={i} />
                   </FormModal>
-                  <form action={deleteInvestment}>
-                    <input type="hidden" name="id" value={i.id} />
-                    <button className="text-xs text-ink-mute opacity-0 hover:text-coral group-hover:opacity-100">Supprimer</button>
-                  </form>
+                  <DeleteButton action={deleteInvestment} id={i.id} reveal />
                 </div>
               );
             })}

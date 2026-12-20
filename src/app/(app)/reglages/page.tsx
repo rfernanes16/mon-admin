@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import type { Account, Category, Profile } from "@/lib/types";
 import { Amount, Dot, PageHeader } from "@/components/ui";
 import { Field, FormModal } from "@/components/modal";
-import { archiveAccount, deleteCategory, saveAccount, saveCategory, saveProfile } from "../actions";
+import { archiveAccount, deleteAccount, deleteCategory, saveAccount, saveCategory, saveProfile } from "../actions";
+import { DeleteButton } from "@/components/delete-button";
 
 export const metadata = { title: "Réglages" };
 
@@ -113,8 +114,11 @@ export default async function SettingsPage() {
                   </FormModal>
                   <form action={archiveAccount}>
                     <input type="hidden" name="id" value={a.id} />
-                    <button className="text-xs text-ink-mute opacity-0 hover:text-coral group-hover:opacity-100">Archiver</button>
+                    <button className="text-xs text-ink-mute hover:text-ink md:opacity-0 md:group-hover:opacity-100" title="Le compte et ses opérations sont gardés, mais masqués">
+                      Archiver
+                    </button>
                   </form>
+                  <DeleteButton action={deleteAccount} id={a.id} reveal warning="Le compte et toutes ses opérations ?" confirmLabel="Tout supprimer" />
                 </li>
               ))}
             </ul>
@@ -253,12 +257,7 @@ export default async function SettingsPage() {
               <Dot color={c.color} />
               <span className="flex-1">{c.name}</span>
               <span className="text-[11px] text-ink-mute">{c.kind === "depense" ? "" : c.kind}</span>
-              <form action={deleteCategory}>
-                <input type="hidden" name="id" value={c.id} />
-                <button className="text-xs text-ink-mute opacity-0 hover:text-coral group-hover:opacity-100" title="Supprimer">
-                  ✕
-                </button>
-              </form>
+              <DeleteButton action={deleteCategory} id={c.id} label="✕" reveal />
             </div>
           ))}
         </div>

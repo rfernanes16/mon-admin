@@ -6,6 +6,7 @@ import { categorize, merchantKey, type Rule } from "@/lib/categorize";
 import { ruleMatches } from "@/lib/clean";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Category } from "@/lib/types";
+import { minPaymentFor } from "@/lib/credit";
 
 const str = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -50,6 +51,14 @@ export async function archiveAccount(formData: FormData) {
   done("/reglages");
 }
 
+/** Supprime le compte et toutes ses opérations (les cartes et avantages liés sont gardés, sans lien). */
+export async function deleteAccount(formData: FormData) {
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("accounts").delete().eq("id", str(formData, "id")!);
+  if (error) throw new Error(error.message);
+  done("/reglages", "/transactions", "/transactions/import", "/budget", "/credits");
+}
+
 // ---------------------------------------------------------------------------
 // Catégories & budgets
 // ---------------------------------------------------------------------------
@@ -81,6 +90,51 @@ export async function applyBudgetSuggestions(items: { id: string; amount: number
     if (!Number.isFinite(it.amount) || it.amount < 0) continue;
     await supabase.from("categories").update({ monthly_budget: it.amount }).eq("id", it.id);
   }
+  done("/budget");
+}
+
+// ---------------------------------------------------------------------------
+// Enveloppes : chaque budget payé depuis un compte, virement du mois
+// ---------------------------------------------------------------------------
+export async function setCategoryAccount(categoryId: string, accountId: string | null) {
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("categories").update({ account_id: accountId }).eq("id", categoryId);
+  if (error) throw new Error(error.message);
+  done("/budget");
+}
+
+export async function markTransferDone(formData: FormData) {
+  const { supabase } = await requireUser();
+  const month = str(formData, "month");
+  const account_id = str(formData, "account_id");
+  const amount = num(formData, "amount");
+  if (!month || !/^\d{4}-\d{2}$/.test(month) || !account_id || amount == null) throw new Error("Virement incomplet");
+  const { error } = await supabase
+    .from("budget_transfers")
+    .upsert({ month, account_id, amount, done_at: new Date().toISOString() }, { onConflict: "user_id,month,account_id" });
+  if (error) throw new Error(error.message);
+  done("/budget");
+}
+
+export async function undoTransfer(formData: FormData) {
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("budget_transfers").delete().eq("id", str(formData, "id")!);
+  if (error) throw new Error(error.message);
+  done("/budget");
+}
+
+/** Ordre permanent vers un compte enveloppe (jour vide = virement à la main). */
+export async function saveAutoTransfer(formData: FormData) {
+  const { supabase } = await requireUser();
+  const day = num(formData, "auto_transfer_day");
+  const { error } = await supabase
+    .from("accounts")
+    .update({
+      auto_transfer_day: day == null ? null : Math.min(31, Math.max(1, Math.round(day))),
+      auto_transfer_amount: day == null ? null : num(formData, "auto_transfer_amount"),
+    })
+    .eq("id", str(formData, "account_id")!);
+  if (error) throw new Error(error.message);
   done("/budget");
 }
 
@@ -188,12 +242,33 @@ export async function deleteTransaction(formData: FormData) {
 
 export type ImportRow = { date: string; description: string; amount: number; currency: string; hash: string };
 
-export async function importTransactions(accountId: string, rows: ImportRow[]) {
+export async function importTransactions(accountId: string, rows: ImportRow[], meta?: { fileName?: string | null; source?: string | null }) {
   const { supabase } = await requireUser();
   const [{ data: cats }, { data: rules }] = await Promise.all([
     supabase.from("categories").select("*"),
     supabase.from("category_rules").select("pattern,category_id"),
   ]);
+  // Chaque import est enregistré : on peut le supprimer d'un coup, avec ses opérations
+  const dates = rows.map((r) => r.date).sort();
+  const { data: batch, error: batchError } = await supabase
+    .from("import_batches")
+    .insert({
+      account_id: accountId,
+      file_name: meta?.fileName ?? null,
+      source: meta?.source ?? null,
+      rows_total: rows.length,
+      date_from: dates[0] ?? null,
+      date_to: dates[dates.length - 1] ?? null,
+    })
+    .select("id")
+    .single();
+  // Sans la table (migration 0005 pas encore passée), l'import fonctionne comme avant, sans historique
+  const batchId = batchError ? null : batch.id;
+  const finish = async (n: number) => {
+    if (!batchId) return;
+    if (n === 0) await supabase.from("import_batches").delete().eq("id", batchId);
+    else await supabase.from("import_batches").update({ rows_inserted: n }).eq("id", batchId);
+  };
   const payload = rows.map((r) => ({
     account_id: accountId,
     date: r.date,
@@ -203,6 +278,7 @@ export async function importTransactions(accountId: string, rows: ImportRow[]) {
     category_id: categorize(r.description, (rules ?? []) as Rule[], (cats ?? []) as Category[]),
     source: "import" as const,
     import_hash: `${accountId.slice(0, 8)}:${r.hash}`,
+    ...(batchId ? { import_id: batchId } : {}),
   }));
 
   let inserted = 0;
@@ -212,11 +288,26 @@ export async function importTransactions(accountId: string, rows: ImportRow[]) {
       .from("transactions")
       .upsert(chunk, { onConflict: "user_id,import_hash", ignoreDuplicates: true })
       .select("id");
-    if (error) return { error: error.message, inserted };
+    if (error) {
+      await finish(inserted);
+      return { error: error.message, inserted };
+    }
     inserted += data?.length ?? 0;
   }
-  done("/transactions", "/budget");
+  await finish(inserted);
+  done("/transactions", "/transactions/import", "/budget");
   return { inserted, duplicates: rows.length - inserted };
+}
+
+/** Supprime un import entier : toutes les opérations qu'il a ajoutées. */
+export async function deleteImport(formData: FormData) {
+  const { supabase } = await requireUser();
+  const id = str(formData, "id")!;
+  const { error: txError } = await supabase.from("transactions").delete().eq("import_id", id);
+  if (txError) throw new Error(txError.message);
+  const { error } = await supabase.from("import_batches").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+  done("/transactions", "/transactions/import", "/budget", "/credits");
 }
 
 /** Recatégorise les transactions sans catégorie avec les règles actuelles. */
@@ -264,9 +355,17 @@ export async function saveContract(formData: FormData) {
   done("/administratif");
 }
 
-export async function deleteContract(formData: FormData) {
+/** Contrat terminé : il disparaît des listes mais reste dans la base. */
+export async function endContract(formData: FormData) {
   const { supabase } = await requireUser();
   await supabase.from("contracts").update({ active: false }).eq("id", str(formData, "id")!);
+  done("/administratif");
+}
+
+export async function deleteContract(formData: FormData) {
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("contracts").delete().eq("id", str(formData, "id")!);
+  if (error) throw new Error(error.message);
   done("/administratif");
 }
 
@@ -339,6 +438,13 @@ export async function saveDeadline(formData: FormData) {
   const { error } = id
     ? await supabase.from("deadlines").update(row).eq("id", id)
     : await supabase.from("deadlines").insert(row);
+  if (error) throw new Error(error.message);
+  done("/administratif");
+}
+
+export async function deleteDeadline(formData: FormData) {
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("deadlines").delete().eq("id", str(formData, "id")!);
   if (error) throw new Error(error.message);
   done("/administratif");
 }
@@ -508,6 +614,9 @@ export async function saveDebt(formData: FormData) {
     credit_limit: num(formData, "credit_limit"),
     annual_fee: num(formData, "annual_fee"),
     payment_mode: str(formData, "payment_mode"),
+    currency: (str(formData, "currency") ?? "CHF").toUpperCase(),
+    min_payment_pct: num(formData, "min_payment_pct"),
+    min_payment_floor: num(formData, "min_payment_floor"),
     notes: str(formData, "notes"),
   };
   const { error } = id ? await supabase.from("debts").update(row).eq("id", id) : await supabase.from("debts").insert(row);
@@ -521,13 +630,20 @@ export async function closeDebt(formData: FormData) {
   done("/credits");
 }
 
+export async function deleteDebt(formData: FormData) {
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("debts").delete().eq("id", str(formData, "id")!);
+  if (error) throw new Error(error.message);
+  done("/credits", "/pilotage", "/copilote");
+}
+
 /** Marque l'échéance comme payée : compteur +1, solde diminué, prochaine date avancée. */
 export async function payInstallment(formData: FormData) {
   const { supabase } = await requireUser();
   const { data: d } = await supabase.from("debts").select("*").eq("id", str(formData, "id")!).single();
   if (!d) throw new Error("Crédit introuvable");
   const perYear: Record<string, number> = { mensuel: 12, trimestriel: 4, semestriel: 2, annuel: 1 };
-  const step = d.frequency && perYear[d.frequency] ? 12 / perYear[d.frequency] : 0;
+  const step = d.kind === "carte_credit" ? 1 : d.frequency && perYear[d.frequency] ? 12 / perYear[d.frequency] : 0;
   let next: string | null = null;
   if (d.next_due_date && step) {
     const a = new Date(d.next_due_date + "T00:00:00");
@@ -537,6 +653,31 @@ export async function payInstallment(formData: FormData) {
     next = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
   }
   const paid = (d.installments_paid ?? 0) + 1;
+  const round2 = (x: number) => Math.round(x * 100) / 100;
+
+  if (d.kind === "carte_credit") {
+    // Carte : solde − paiement + intérêts du mois, prochain minimum recalculé, la carte reste ouverte
+    const rule = { min_payment_pct: d.min_payment_pct == null ? null : Number(d.min_payment_pct), min_payment_floor: d.min_payment_floor == null ? null : Number(d.min_payment_floor) };
+    const bal = d.balance == null ? null : Number(d.balance);
+    const amount = d.installment != null ? Number(d.installment) : bal != null ? minPaymentFor(rule, bal) : null;
+    const cardInterest = bal && d.interest_rate ? (bal * Number(d.interest_rate)) / 100 / 12 : 0;
+    const newBalance = bal != null && amount != null ? Math.max(0, round2(bal + cardInterest - amount)) : bal;
+    const ruleKnown = !!(rule.min_payment_pct || rule.min_payment_floor);
+    const nextAmount = ruleKnown && newBalance != null ? minPaymentFor(rule, newBalance) : d.installment;
+    const { error } = await supabase
+      .from("debts")
+      .update({
+        installments_paid: paid,
+        balance: newBalance,
+        installment: nextAmount == null ? null : round2(Number(nextAmount)),
+        next_due_date: next ?? d.next_due_date,
+      })
+      .eq("id", d.id);
+    if (error) throw new Error(error.message);
+    done("/credits");
+    return;
+  }
+
   const interest = d.balance && d.interest_rate && step ? (Number(d.balance) * Number(d.interest_rate)) / 100 / (12 / step) : 0;
   const balance = d.balance != null && d.installment ? Math.max(0, Number(d.balance) - (Number(d.installment) - interest)) : d.balance;
   const finished = (d.installments_total && paid >= d.installments_total) || (balance != null && balance <= 0.5) || !step;
@@ -581,6 +722,13 @@ export async function closeBenefit(formData: FormData) {
   done("/administratif");
 }
 
+export async function deleteBenefit(formData: FormData) {
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("benefits").delete().eq("id", str(formData, "id")!);
+  if (error) throw new Error(error.message);
+  done("/administratif");
+}
+
 // ---------------------------------------------------------------------------
 // Relevés PDF (lus par l'IA)
 // ---------------------------------------------------------------------------
@@ -612,6 +760,7 @@ export async function applyCardSummary(
   if (s.interest_rate != null) patch.interest_rate = s.interest_rate;
   if (s.annual_fee != null) patch.annual_fee = s.annual_fee;
   if (s.due_date) patch.next_due_date = s.due_date;
+  if (s.minimum_due != null) patch.installment = s.minimum_due;
   if (existing) {
     if (Object.keys(patch).length) await supabase.from("debts").update(patch).eq("id", existing.id);
   } else {

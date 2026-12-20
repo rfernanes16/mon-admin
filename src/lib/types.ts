@@ -154,6 +154,7 @@ export type Profile = {
   lpp_affiliated: boolean | null;
   housing: "locataire" | "proprietaire" | "autre" | null;
   lamal_franchise: number | null;
+  card_extra_monthly?: number | null; // plan des cartes : montant en plus chaque mois (migration 0007)
 };
 
 export type Debt = {

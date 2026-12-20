@@ -16,6 +16,7 @@ export type PayoffResult = {
   order: { id: string; name: string; paidOffMonth: number }[];
   freed: { month: number; name: string; amount: number }[]; // mensualité qui se libère à la fin d'un crédit
   timeline: { month: number; total: number; cards: number }[];
+  schedule: { month: number; payments: { id: string; amount: number }[] }[]; // montant à virer sur chaque carte, mois par mois
 };
 
 /** Dettes à rembourser : hors hypothèque, cartes payées en totalité exclues. */
@@ -52,6 +53,7 @@ export function simulatePayoff(debts: PayoffDebt[], extra: number, method: "aval
   let totalInterest = 0;
   let month = 0;
   let cardsMonths = 0;
+  const schedule: PayoffResult["schedule"] = [];
   const cardBudget = cards.reduce((t, d) => t + d.minPayment, 0) + (cards.length ? extra : 0);
   while (ds.some((d) => d.balance > 0.01) && month < 600) {
     month++;
@@ -63,21 +65,25 @@ export function simulatePayoff(debts: PayoffDebt[], extra: number, method: "aval
     }
     for (const d of ds) if (!d.prepayable && d.balance > 0) d.balance -= Math.min(d.balance, d.minPayment);
     let left = cardBudget;
-    for (const d of cards) {
-      if (d.balance <= 0) continue;
-      const p = Math.min(d.balance, d.minPayment, left);
+    const paid = new Map<string, number>();
+    const pay = (d: (typeof ds)[number], p: number) => {
       d.balance -= p;
       left -= p;
+      paid.set(d.id, (paid.get(d.id) ?? 0) + p);
+    };
+    for (const d of cards) {
+      if (d.balance <= 0) continue;
+      pay(d, Math.min(d.balance, d.minPayment, left));
     }
     const targets = cards
       .filter((d) => d.balance > 0.01)
       .sort((a, b) => (method === "avalanche" ? b.rate - a.rate || a.balance - b.balance : a.balance - b.balance || b.rate - a.rate));
     for (const d of targets) {
       if (left <= 0) break;
-      const p = Math.min(d.balance, left);
-      d.balance -= p;
-      left -= p;
+      pay(d, Math.min(d.balance, left));
     }
+    const payments = cards.filter((d) => (paid.get(d.id) ?? 0) > 0.005).map((d) => ({ id: d.id, amount: Math.round(paid.get(d.id)! * 100) / 100 }));
+    if (payments.length) schedule.push({ month, payments });
     for (const d of ds) {
       if (d.balance <= 0.01 && !order.find((o) => o.id === d.id)) {
         d.balance = 0;
@@ -89,7 +95,23 @@ export function simulatePayoff(debts: PayoffDebt[], extra: number, method: "aval
     timeline.push({ month, total: sum(ds), cards: sum(cards) });
   }
   if (cards.length && !cardsMonths) cardsMonths = month;
-  return { months: month, cardsMonths, totalInterest, order, freed, timeline };
+  return { months: month, cardsMonths, totalInterest, order, freed, timeline, schedule };
+}
+
+/** Plus petit montant en plus par mois (multiple de 5 CHF) pour solder les cartes en `months` mois ; null sans carte. */
+export function extraForTarget(debts: PayoffDebt[], months: number, method: "avalanche" | "boule-de-neige"): number | null {
+  const cards = debts.filter((d) => d.prepayable);
+  if (!cards.length) return null;
+  const ok = (extra: number) => simulatePayoff(cards, extra, method).cardsMonths <= months;
+  if (ok(0)) return 0;
+  let lo = 0;
+  let hi = Math.ceil(cards.reduce((t, d) => t + d.balance * (1 + d.rate / 100), 0) / 5);
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (ok(mid * 5)) hi = mid;
+    else lo = mid;
+  }
+  return hi * 5;
 }
 
 export const addMonthsIso = (m: number) => {

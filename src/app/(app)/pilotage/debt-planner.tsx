@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Sparkles } from "lucide-react";
-import { simulatePayoff, type PayoffDebt } from "@/lib/strategy";
+import { extraForTarget, simulatePayoff, type PayoffDebt } from "@/lib/strategy";
+import { saveCardPlan } from "../actions";
 import { fmtNum } from "@/lib/format";
 
 const monthLabel = (m: number) => {
@@ -12,16 +13,42 @@ const monthLabel = (m: number) => {
   return new Date(n.getFullYear(), n.getMonth() + m, 1).toLocaleDateString("fr-CH", { month: "short", year: "numeric" });
 };
 
-export function DebtPlanner({ debts, suggestedExtra, freeCashFlow }: { debts: PayoffDebt[]; suggestedExtra: number; freeCashFlow: number }) {
+/** Nombre de mois entre maintenant et un mois « AAAA-MM » (le mois courant compte pour 1). */
+const monthsUntil = (ym: string) => {
+  const n = new Date();
+  return (Number(ym.slice(0, 4)) - n.getFullYear()) * 12 + Number(ym.slice(5, 7)) - (n.getMonth() + 1);
+};
+
+export function DebtPlanner({ debts, suggestedExtra, freeCashFlow, saved }: { debts: PayoffDebt[]; suggestedExtra: number; freeCashFlow: number; saved: number | null }) {
   const cards = debts.filter((d) => d.prepayable);
-  const [extra, setExtra] = useState(cards.length ? suggestedExtra : 0);
-  const max = Math.max(500, Math.ceil(Math.max(freeCashFlow, suggestedExtra * 2) / 50) * 50);
+  const [extra, setExtra] = useState(cards.length ? (saved ?? suggestedExtra) : 0);
+  const [target, setTarget] = useState("");
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<string | null>(null);
+  const max = Math.max(500, extra, Math.ceil(Math.max(freeCashFlow, suggestedExtra * 2) / 50) * 50);
+  const aim = (ym: string) => {
+    setTarget(ym);
+    const m = monthsUntil(ym);
+    if (!ym || m < 1) return;
+    const x = extraForTarget(debts, m, "avalanche");
+    if (x != null) setExtra(x);
+  };
+  const save = (value: number | null) =>
+    start(async () => {
+      setMsg(null);
+      try {
+        await saveCardPlan(value);
+        setMsg(value == null ? "Plan supprimé." : "Plan enregistré : il est repris dans Crédits et dans la projection.");
+      } catch (e) {
+        setMsg(e instanceof Error ? e.message : "Impossible d'enregistrer");
+      }
+    });
   const base = useMemo(() => simulatePayoff(debts, 0, "avalanche"), [debts]);
   const ava = useMemo(() => simulatePayoff(debts, extra, "avalanche"), [debts, extra]);
   const snow = useMemo(() => simulatePayoff(debts, extra, "boule-de-neige"), [debts, extra]);
   const best = ava.totalInterest <= snow.totalInterest + 0.5 ? "avalanche" : "boule-de-neige";
   const chosen = best === "avalanche" ? ava : snow;
-  const saved = base.totalInterest - chosen.totalInterest;
+  const savedInterest = base.totalInterest - chosen.totalInterest;
   const cardMin = cards.reduce((t, d) => t + d.minPayment, 0);
   const loanMonthly = debts.filter((d) => !d.prepayable).reduce((t, d) => t + d.minPayment, 0);
   const when = (m: number) => (m >= 600 ? "jamais à ce rythme" : monthLabel(m));
@@ -50,11 +77,37 @@ export function DebtPlanner({ debts, suggestedExtra, freeCashFlow }: { debts: Pa
                 <label className="label mb-0">En plus chaque mois, sur les cartes</label>
                 <span className="display num text-2xl text-sage">+{fmtNum(extra)} CHF</span>
               </div>
-              <input type="range" min={0} max={max} step={25} value={extra} onChange={(e) => setExtra(Number(e.target.value))} className="w-full accent-[#7dd3a8]" />
+              <input
+                type="range"
+                min={0}
+                max={max}
+                step={25}
+                value={extra}
+                onChange={(e) => {
+                  setExtra(Number(e.target.value));
+                  setTarget("");
+                }}
+                className="w-full accent-[#7dd3a8]"
+              />
               <p className="mt-1 text-xs text-ink-mute">
                 Minimum des cartes {fmtNum(cardMin)} CHF. Marge mensuelle moyenne {fmtNum(freeCashFlow)} CHF. Suggestion : {fmtNum(suggestedExtra)} CHF.
               </p>
             </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-xs text-ink-mute">
+                <span className="mb-1 block">Ou choisis une date : cartes à zéro en</span>
+                <input type="month" value={target} onChange={(e) => aim(e.target.value)} className="input w-44" />
+              </label>
+              <button type="button" disabled={pending} onClick={() => save(extra)} className="btn-primary">
+                {saved === extra ? "Plan enregistré" : "Enregistrer ce plan"}
+              </button>
+              {saved != null && (
+                <button type="button" disabled={pending} onClick={() => save(null)} className="text-xs text-ink-mute hover:text-ink">
+                  Supprimer le plan
+                </button>
+              )}
+            </div>
+            {msg && <p className="text-xs text-sage">{msg}</p>}
             {cards.length > 1 && (
               <div className="grid grid-cols-2 gap-3">
                 {[
@@ -76,7 +129,7 @@ export function DebtPlanner({ debts, suggestedExtra, freeCashFlow }: { debts: Pa
               {extra > 0 ? (
                 <>
                   Avec <strong>+{fmtNum(extra)} CHF/mois</strong> sur les cartes, elles sont à zéro {gained > 0 ? <strong>{gained} mois plus tôt</strong> : "au même moment"} et tu économises{" "}
-                  <strong>{fmtNum(saved)} CHF</strong> d&apos;intérêts.
+                  <strong>{fmtNum(savedInterest)} CHF</strong> d&apos;intérêts.
                 </>
               ) : (
                 <>En payant le minimum, tes cartes sont à zéro en {when(base.cardsMonths)}, avec {fmtNum(base.totalInterest)} CHF d&apos;intérêts au total.</>
@@ -85,6 +138,48 @@ export function DebtPlanner({ debts, suggestedExtra, freeCashFlow }: { debts: Pa
           </>
         ) : (
           <p className="text-sm text-ink-soft">Tes dettes sont des crédits ou des plans de paiement : ils suivent leur contrat, il n&apos;y a rien à accélérer ici.</p>
+        )}
+
+        {cards.length > 0 && chosen.schedule.length > 0 && (
+          <div>
+            <p className="eyebrow mb-2">À virer sur chaque carte</p>
+            <div className="max-h-72 overflow-auto rounded-xl border border-line">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-panel text-xs text-ink-mute">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-normal">Mois</th>
+                    {cards.map((c) => (
+                      <th key={c.id} className="px-3 py-2 text-right font-normal">
+                        {c.name}
+                      </th>
+                    ))}
+                    <th className="px-3 py-2 text-right font-normal">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line/60">
+                  {chosen.schedule.map((m) => (
+                    <tr key={m.month}>
+                      <td className="px-3 py-1.5 capitalize">{monthLabel(m.month)}</td>
+                      {cards.map((c) => {
+                        const p = m.payments.find((x) => x.id === c.id);
+                        const last = chosen.order.find((o) => o.id === c.id)?.paidOffMonth === m.month;
+                        return (
+                          <td key={c.id} className="num px-3 py-1.5 text-right">
+                            {p ? fmtNum(p.amount, 2) : <span className="text-ink-mute/50">–</span>}
+                            {last && <span className="block text-[10px] text-sage">soldée</span>}
+                          </td>
+                        );
+                      })}
+                      <td className="num px-3 py-1.5 text-right text-ink-soft">{fmtNum(m.payments.reduce((t, p) => t + p.amount, 0), 2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-1 text-[11px] text-ink-mute">
+              Montants en CHF, minimum exigé compris. Les mois suivants dépendent des intérêts réels : vérifie le solde sur chaque relevé.
+            </p>
+          </div>
         )}
 
         <div>

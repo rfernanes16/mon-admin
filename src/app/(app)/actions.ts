@@ -506,6 +506,15 @@ export async function deleteInvestment(formData: FormData) {
 // ---------------------------------------------------------------------------
 // Profil & copilote
 // ---------------------------------------------------------------------------
+/** Plan des cartes : montant en plus par mois (null = supprimer le plan). */
+export async function saveCardPlan(extra: number | null) {
+  const { supabase, user } = await requireUser();
+  if (extra != null && (!Number.isFinite(extra) || extra < 0)) throw new Error("Montant invalide");
+  const { error } = await supabase.from("profiles").update({ card_extra_monthly: extra }).eq("user_id", user.id);
+  if (error) throw new Error(error.message.includes("card_extra_monthly") ? "Exécute d'abord la migration 0007 dans Supabase." : error.message);
+  done("/pilotage", "/credits", "/projection", "/plan");
+}
+
 export async function saveProfile(formData: FormData) {
   const { supabase, user } = await requireUser();
   const { error } = await supabase

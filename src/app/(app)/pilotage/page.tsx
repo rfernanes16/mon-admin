@@ -151,7 +151,7 @@ export default async function PilotagePage() {
           </Link>
         </div>
         {pDebts.length ? (
-          <DebtPlanner debts={pDebts} suggestedExtra={suggestedExtra} freeCashFlow={freeCashFlow} />
+          <DebtPlanner debts={pDebts} suggestedExtra={suggestedExtra} freeCashFlow={freeCashFlow} saved={s.profile?.card_extra_monthly != null ? Number(s.profile.card_extra_monthly) : null} />
         ) : (
           <Empty title="Aucune dette à rembourser">
             Parfait. Garde ce cap : pas de crédit de consommation ni de leasing, cartes payées en totalité. Une dette ne se justifie que si elle finance un actif durable (logement) à un taux bas.

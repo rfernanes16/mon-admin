@@ -189,3 +189,17 @@ describe("correctifs de la revue", () => {
     expect(parseWhatIf({ si_montant: "1,200.50" }).amount).toBe(1200.5);
   });
 });
+
+describe("mois coupés par l'horizon", () => {
+  it("indique jusqu'à quel jour le dernier mois est compté", () => {
+    const fc = buildForecast(makeSnapshot(), 90);
+    const last = monthlyBreakdown(fc).at(-1)!;
+    const lastDate = fc.points.at(-1)!.date;
+    const monthEnd = new Date(Number(lastDate.slice(0, 4)), Number(lastDate.slice(5, 7)), 0).getDate();
+    expect(last.until).toBe(Number(lastDate.slice(8, 10)) < monthEnd ? lastDate : undefined);
+  });
+  it("un mois complet n'a pas de limite", () => {
+    const rows = monthlyBreakdown(buildForecast(makeSnapshot(), 120));
+    expect(rows.slice(1, -1).every((r) => r.until === undefined)).toBe(true);
+  });
+});

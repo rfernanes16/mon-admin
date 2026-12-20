@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/supabase/server";
 import { loadSnapshot } from "@/lib/finance";
 import { buildForecast } from "@/lib/forecast";
 import { debtViews, DEBT_KINDS } from "@/lib/credit";
-import { computeRatios, paymentAdvice, payoffDebts } from "@/lib/strategy";
+import { cardPlanStart, computeRatios, paymentAdvice, payoffDebts } from "@/lib/strategy";
 import { dateFr, fmtNum } from "@/lib/format";
 import { Amount, Empty, PageHeader } from "@/components/ui";
 import { DebtPlanner } from "./debt-planner";
@@ -151,7 +151,7 @@ export default async function PilotagePage() {
           </Link>
         </div>
         {pDebts.length ? (
-          <DebtPlanner debts={pDebts} suggestedExtra={suggestedExtra} freeCashFlow={freeCashFlow} saved={s.profile?.card_extra_monthly != null ? Number(s.profile.card_extra_monthly) : null} />
+          <DebtPlanner debts={pDebts} suggestedExtra={suggestedExtra} freeCashFlow={freeCashFlow} saved={s.profile?.card_extra_monthly != null ? Number(s.profile.card_extra_monthly) : null} start={cardPlanStart(s)} />
         ) : (
           <Empty title="Aucune dette à rembourser">
             Parfait. Garde ce cap : pas de crédit de consommation ni de leasing, cartes payées en totalité. Une dette ne se justifie que si elle finance un actif durable (logement) à un taux bas.

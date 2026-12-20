@@ -62,3 +62,22 @@ describe("projection avec le plan des cartes", () => {
     expect(fc.flows.filter((f) => f.source === "credit")).toHaveLength(0);
   });
 });
+
+describe("correctifs de la revue (plan des cartes)", () => {
+  it("le mois 1 du plan est celui de la prochaine échéance de carte", async () => {
+    const { cardPlanStart } = await import("../strategy");
+    const today = new Date(2026, 11, 20);
+    expect(cardPlanStart(makeSnapshot({ debts: [card({ next_due_date: "2026-12-30" })] }), today)).toBe("2026-12");
+    expect(cardPlanStart(makeSnapshot({ debts: [card({ next_due_date: "2027-01-28" })] }), today)).toBe("2027-01");
+    // échéance passée : le premier paiement tombe demain
+    expect(cardPlanStart(makeSnapshot({ debts: [card({ next_due_date: "2026-11-30" })] }), today)).toBe("2026-12");
+    expect(cardPlanStart(makeSnapshot({ debts: [card({ next_due_date: "2026-12-31" })] }), new Date(2026, 11, 31))).toBe("2027-01");
+  });
+  it("une échéance passée ne fait sauter aucun paiement du plan", async () => {
+    const { buildForecast } = await import("../forecast");
+    const s = makeSnapshot({ debts: [card({ next_due_date: inDays(-40), balance: 500 })], profile: { card_extra_monthly: 150 } as never, totals: { liquid: 5000 } });
+    const plan = cardPlan(s)!.byCard.get("c1")!;
+    const flows = buildForecast(s, 90).flows.filter((f) => f.source === "credit");
+    expect(flows.slice(0, 3).map((f) => -f.amount)).toEqual(plan.slice(0, 3));
+  });
+});

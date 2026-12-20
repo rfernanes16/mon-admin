@@ -449,9 +449,13 @@ function CardPanel({ v, cost, formProps, planned }: { v: DebtView; cost?: Accoun
         )}
         {planned && planned.length > 0 && (
           <Row label="À payer pour ton plan" tone="sage">
-            {fmtNum(planned[0], 2)} CHF
-            {planned.length > 1 ? ` · puis ${fmtNum(planned[1], 2)}` : " · dernier paiement"}
-            {planned.length > 1 && <span className="block text-[10px] text-ink-mute">soldée dans {planned.length} mois</span>}
+            {/* Le plan est calculé en CHF : on l'affiche dans la monnaie de la carte */}
+            {n(planned[0] / v.rate)}
+            {planned.length > 1 ? ` · puis ${n(planned[1] / v.rate)}` : " · dernier paiement"}
+            {cur !== "CHF" && <span className="block text-[10px] text-ink-mute">≈ {fmtNum(planned[0], 2)} CHF au cours actuel</span>}
+            {planned.length > 1 && (
+              <span className="block text-[10px] text-ink-mute">{planned.length >= 600 ? "jamais soldée à ce rythme" : `soldée dans ${planned.length} paiements`}</span>
+            )}
           </Row>
         )}
         {rule && <Row label="Minimum exigé">{rule}</Row>}

@@ -163,12 +163,13 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
     const planned = isCard ? plan?.byCard.get(v.id) : undefined;
     const amounts = planned ?? upcomingPayments(v, step ? 60 : 1);
     const fx = planned ? 1 : v.rate;
-    const a = new Date(v.next_due_date + "T00:00:00");
+    // Échéance déjà passée : le premier paiement tombe demain et les suivants s'enchaînent à partir de là, sans en sauter
+    const due = new Date(v.next_due_date + "T00:00:00");
+    const a = due > today ? due : new Date(today.getTime() + 86_400_000);
     for (let k = 0; k < amounts.length; k++) {
       const d = new Date(a.getFullYear(), a.getMonth() + k * step, a.getDate());
       if (d > end) break;
-      if (d > today || k === 0)
-        flows.push({ date: d <= today ? isoDate(new Date(today.getTime() + 86_400_000)) : isoDate(d), label: v.name, amount: -amounts[k] * fx, source: "credit" });
+      flows.push({ date: isoDate(d), label: v.name, amount: -amounts[k] * fx, source: "credit" });
       if (!step) break;
     }
   }

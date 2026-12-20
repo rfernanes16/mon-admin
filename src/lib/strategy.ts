@@ -285,3 +285,20 @@ export function cardPlan(s: Snapshot): { extra: number; byCard: Map<string, numb
   }
   return { extra: Number(extra), byCard, cardsMonths: r.cardsMonths };
 }
+
+/**
+ * Mois (AAAA-MM) du premier paiement du plan des cartes : la plus proche échéance de carte,
+ * ou demain si elle est déjà passée (comme dans la projection). Le mois 1 du plan correspond à ce mois.
+ */
+export function cardPlanStart(s: Snapshot, today = new Date()): string {
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const tomorrow = new Date(t.getTime() + 86_400_000);
+  const dues = s.debts
+    .filter((d) => d.active !== false && d.kind === "carte_credit" && d.payment_mode !== "total" && d.next_due_date)
+    .map((d) => {
+      const x = new Date(d.next_due_date + "T00:00:00");
+      return x > t ? x : tomorrow;
+    });
+  const first = dues.length ? new Date(Math.min(...dues.map((x) => x.getTime()))) : new Date(t.getFullYear(), t.getMonth() + 1, 1);
+  return `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, "0")}`;
+}

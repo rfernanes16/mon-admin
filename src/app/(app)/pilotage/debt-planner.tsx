@@ -8,39 +8,54 @@ import { extraForTarget, simulatePayoff, type PayoffDebt } from "@/lib/strategy"
 import { saveCardPlan } from "../actions";
 import { fmtNum } from "@/lib/format";
 
-const monthLabel = (m: number) => {
-  const n = new Date();
-  return new Date(n.getFullYear(), n.getMonth() + m, 1).toLocaleDateString("fr-CH", { month: "short", year: "numeric" });
-};
+/** Mois n° m du plan (1 = mois de la première échéance de carte, `start` au format AAAA-MM). */
+const labelFrom = (start: string, m: number) =>
+  new Date(Number(start.slice(0, 4)), Number(start.slice(5, 7)) - 1 + m - 1, 1).toLocaleDateString("fr-CH", { month: "short", year: "numeric" });
 
-/** Nombre de mois entre maintenant et un mois « AAAA-MM » (le mois courant compte pour 1). */
-const monthsUntil = (ym: string) => {
-  const n = new Date();
-  return (Number(ym.slice(0, 4)) - n.getFullYear()) * 12 + Number(ym.slice(5, 7)) - (n.getMonth() + 1);
-};
+/** Numéro du mois « AAAA-MM » dans le plan (le mois de départ vaut 1). */
+const planMonth = (start: string, ym: string) => (Number(ym.slice(0, 4)) - Number(start.slice(0, 4))) * 12 + Number(ym.slice(5, 7)) - Number(start.slice(5, 7)) + 1;
 
-export function DebtPlanner({ debts, suggestedExtra, freeCashFlow, saved }: { debts: PayoffDebt[]; suggestedExtra: number; freeCashFlow: number; saved: number | null }) {
+export function DebtPlanner({
+  debts,
+  suggestedExtra,
+  freeCashFlow,
+  saved,
+  start,
+}: {
+  debts: PayoffDebt[];
+  suggestedExtra: number;
+  freeCashFlow: number;
+  saved: number | null;
+  start: string;
+}) {
+  const monthLabel = (m: number) => labelFrom(start, m);
   const cards = debts.filter((d) => d.prepayable);
   const [extra, setExtra] = useState(cards.length ? (saved ?? suggestedExtra) : 0);
   const [target, setTarget] = useState("");
-  const [pending, start] = useTransition();
+  const [pending, startSave] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
   const max = Math.max(500, extra, Math.ceil(Math.max(freeCashFlow, suggestedExtra * 2) / 50) * 50);
   const aim = (ym: string) => {
     setTarget(ym);
-    const m = monthsUntil(ym);
-    if (!ym || m < 1) return;
+    const m = planMonth(start, ym);
+    if (!ym) return;
+    if (m < 1) {
+      setMsg(`Choisis ${labelFrom(start, 1)} ou plus tard.`);
+      return;
+    }
+    setMsg(null);
     const x = extraForTarget(debts, m, "avalanche");
     if (x != null) setExtra(x);
   };
   const save = (value: number | null) =>
-    start(async () => {
+    startSave(async () => {
       setMsg(null);
       try {
-        await saveCardPlan(value);
-        setMsg(value == null ? "Plan supprimé." : "Plan enregistré : il est repris dans Crédits et dans la projection.");
-      } catch (e) {
-        setMsg(e instanceof Error ? e.message : "Impossible d'enregistrer");
+        const r = await saveCardPlan(value);
+        if (r?.error) setMsg(r.error);
+        else setMsg(value == null ? "Plan supprimé." : "Plan enregistré : il est repris dans Crédits et dans la projection.");
+      } catch {
+        setMsg("Impossible d'enregistrer le plan.");
       }
     });
   const base = useMemo(() => simulatePayoff(debts, 0, "avalanche"), [debts]);
@@ -107,7 +122,7 @@ export function DebtPlanner({ debts, suggestedExtra, freeCashFlow, saved }: { de
                 </button>
               )}
             </div>
-            {msg && <p className="text-xs text-sage">{msg}</p>}
+            {msg && <p className={msg.startsWith("Plan") ? "text-xs text-sage" : "text-xs text-gold"}>{msg}</p>}
             {cards.length > 1 && (
               <div className="grid grid-cols-2 gap-3">
                 {[

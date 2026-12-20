@@ -154,7 +154,7 @@ export function snapshotToContext(s: Snapshot, memory: string[]): string {
     for (const x of b.freed) lines.push(`- Dans ${x.month} mois, fin de ${x.name} : ${f(x.amount)}/mois libérés.`);
     const cp = cardPlan(s);
     if (cp) {
-      lines.push(`Plan des cartes enregistré : +${f(cp.extra)}/mois en plus du minimum, cartes à zéro dans ${cp.cardsMonths} mois. À payer ce mois :`);
+      lines.push(`Plan des cartes enregistré : +${f(cp.extra)}/mois en plus du minimum, cartes à zéro dans ${cp.cardsMonths} mois. À payer à la prochaine échéance de chaque carte :`);
       for (const [id, list] of cp.byCard) if (list.length) lines.push(`- ${pd.find((d) => d.id === id)?.name ?? id} : ${f(list[0])}`);
     }
   }

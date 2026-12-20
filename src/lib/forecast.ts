@@ -5,7 +5,7 @@ import { merchantKey, cleanLabel } from "./clean";
 import { FREQUENCY_PER_YEAR, fmtNum, isoDate } from "./format";
 import type { ExpectedIncome } from "./types";
 import { analyzeAccountCosts, debtViews, SWISS_MAX_RATE, upcomingPayments } from "./credit";
-import { computeRatios, paymentAdvice, payoffDebts, simulatePayoff } from "./strategy";
+import { cardPlan, computeRatios, paymentAdvice, payoffDebts, simulatePayoff } from "./strategy";
 
 const STEP_MONTHS: Record<ExpectedIncome["recurrence"], number> = { unique: 0, mensuel: 1, trimestriel: 3, annuel: 12 };
 
@@ -152,19 +152,23 @@ export function buildForecast(s: Snapshot, horizonDays = 90): Forecast {
 
   // Échéances de crédits et paiements des cartes non liées à un compte
   // (une carte liée à un compte a ses dépenses déjà dans les liquidités)
+  const plan = cardPlan(s);
   for (const v of debtViews(s)) {
     const isCard = v.kind === "carte_credit";
     if ((isCard && v.account_id) || !v.next_due_date) continue;
     const names = [v.lender, v.name].filter(Boolean).map((x) => merchantKey(x!));
     if (names.some((n) => n && recurringKeys.some((k) => k.includes(n.split(" ")[0]) || n.includes(k.split(" ")[0])))) continue;
     const step = isCard ? 1 : v.frequency && v.frequency !== "unique" ? 12 / (FREQUENCY_PER_YEAR[v.frequency] ?? 12) : 0;
-    const amounts = upcomingPayments(v, step ? 60 : 1);
+    // Carte avec un plan enregistré : montants du plan (déjà en CHF), sinon le minimum
+    const planned = isCard ? plan?.byCard.get(v.id) : undefined;
+    const amounts = planned ?? upcomingPayments(v, step ? 60 : 1);
+    const fx = planned ? 1 : v.rate;
     const a = new Date(v.next_due_date + "T00:00:00");
     for (let k = 0; k < amounts.length; k++) {
       const d = new Date(a.getFullYear(), a.getMonth() + k * step, a.getDate());
       if (d > end) break;
       if (d > today || k === 0)
-        flows.push({ date: d <= today ? isoDate(new Date(today.getTime() + 86_400_000)) : isoDate(d), label: v.name, amount: -amounts[k] * v.rate, source: "credit" });
+        flows.push({ date: d <= today ? isoDate(new Date(today.getTime() + 86_400_000)) : isoDate(d), label: v.name, amount: -amounts[k] * fx, source: "credit" });
       if (!step) break;
     }
   }

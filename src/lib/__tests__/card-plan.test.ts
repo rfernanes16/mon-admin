@@ -47,3 +47,18 @@ describe("cardPlan", () => {
     expect(cardPlan(s)?.byCard.has("c1") ?? false).toBe(false);
   });
 });
+
+describe("projection avec le plan des cartes", () => {
+  it("une carte non liée à un compte suit les montants du plan", async () => {
+    const { buildForecast } = await import("../forecast");
+    const flows = (extra: number | null) =>
+      buildForecast(makeSnapshot({ debts: [card()], profile: { card_extra_monthly: extra } as never, totals: { liquid: 5000 } }), 60).flows.filter((f) => f.source === "credit");
+    expect(flows(null)[0].amount).toBeCloseTo(-50, 6);
+    expect(flows(150)[0].amount).toBeCloseTo(-200, 6);
+  });
+  it("une carte liée à un compte reste hors des flux (déjà dans les liquidités)", async () => {
+    const { buildForecast } = await import("../forecast");
+    const fc = buildForecast(makeSnapshot({ debts: [card({ account_id: "acc-card" })], profile: { card_extra_monthly: 150 } as never }), 60);
+    expect(fc.flows.filter((f) => f.source === "credit")).toHaveLength(0);
+  });
+});

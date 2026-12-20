@@ -22,9 +22,10 @@ export type MonthRow = {
   other: number; // autres échéances et factures
   variable: number; // dépenses courantes estimées (négatif)
   endBalance: number; // solde du dernier jour couvert du mois
+  until?: string; // dernier jour compté, si l'horizon coupe le mois avant sa fin
 };
 
-function column(f: Flow): keyof Omit<MonthRow, "month" | "variable" | "endBalance"> {
+function column(f: Flow): keyof Omit<MonthRow, "month" | "variable" | "endBalance" | "until"> {
   switch (f.source) {
     case "revenu":
       return "income";
@@ -64,7 +65,11 @@ export function monthlyBreakdown(fc: Forecast): MonthRow[] {
     const r = rows.get(f.date.slice(0, 7));
     if (r) r[column(f)] += f.amount;
   }
-  return [...rows.values()].sort((a, b) => a.month.localeCompare(b.month));
+  const out = [...rows.values()].sort((a, b) => a.month.localeCompare(b.month));
+  const lastDate = fc.points[fc.points.length - 1].date;
+  const monthEnd = new Date(Number(lastDate.slice(0, 4)), Number(lastDate.slice(5, 7)), 0).getDate();
+  if (out.length && Number(lastDate.slice(8, 10)) < monthEnd) out[out.length - 1].until = lastDate;
+  return out;
 }
 
 export type WeekGroup = { weekStart: string; flows: Flow[]; total: number };

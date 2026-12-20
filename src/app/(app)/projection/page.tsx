@@ -22,7 +22,7 @@ const SOURCES: Record<Flow["source"], { label: string; href: string; cls: string
   facture: { label: "Facture", href: "/administratif?tab=documents", cls: "bg-coral/15 text-coral" },
 };
 
-const COLUMNS: { key: keyof Omit<MonthRow, "month" | "endBalance">; label: string }[] = [
+const COLUMNS: { key: keyof Omit<MonthRow, "month" | "endBalance" | "until">; label: string }[] = [
   { key: "income", label: "Revenus" },
   { key: "fixed", label: "Fixes" },
   { key: "taxes", label: "Impôts" },
@@ -114,7 +114,10 @@ export default async function ProjectionPage({ searchParams }: { searchParams: P
           <tbody className="divide-y divide-line/60">
             {rows.map((r) => (
               <tr key={r.month}>
-                <td className="px-5 py-2.5 capitalize md:px-6">{dateFr(r.month + "-01", { month: "long", year: "numeric" })}</td>
+                <td className="px-5 py-2.5 md:px-6">
+                  <span className="capitalize">{dateFr(r.month + "-01", { month: "long", year: "numeric" })}</span>
+                  {r.until && <span className="block text-[11px] text-gold">jusqu&apos;au {dateFr(r.until, { day: "numeric", month: "short" })} seulement</span>}
+                </td>
                 {COLUMNS.map((c) => (
                   <td key={c.key} className={clsx("num px-3 py-2.5 text-right", r[c.key] > 0 ? "text-sage" : r[c.key] < 0 ? "text-ink-soft" : "text-ink-mute/50")}>
                     {r[c.key] === 0 ? "–" : `${r[c.key] > 0 ? "+" : "−"}${fmtNum(Math.abs(r[c.key]))}`}
@@ -125,7 +128,7 @@ export default async function ProjectionPage({ searchParams }: { searchParams: P
             ))}
           </tbody>
         </table>
-        <p className="px-5 py-3 text-[11px] text-ink-mute md:px-6">Les mois entamés ne comptent que les jours restants dans l&apos;horizon.</p>
+        <p className="px-5 py-3 text-[11px] text-ink-mute md:px-6">Le mois en cours ne compte que les jours restants ; le dernier mois s&apos;arrête à la fin de l&apos;horizon ({h} jours). Passe à {h < 120 ? `${h + 30} jours` : "un horizon plus long"} pour le voir en entier.</p>
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
